@@ -18,7 +18,9 @@
   code { font-family: "SF Mono", Menlo, monospace; font-size: 9pt; background: var(--soft); padding: 1px 4px; border-radius: 3px; }
   pre { font-family: "SF Mono", Menlo, monospace; font-size: 8.8pt; background: var(--soft); border: 1px solid var(--line); border-radius: 5px; padding: 8pt 10pt; white-space: pre-wrap; margin: 4pt 0 9pt; page-break-inside: avoid; }
   pre code { background: none; padding: 0; }
-  table { border-collapse: collapse; width: 100%; margin: 4pt 0 10pt; font-size: 9.6pt; page-break-inside: avoid; }
+  table { border-collapse: collapse; width: 100%; margin: 4pt 0 10pt; font-size: 9.6pt; }
+  tr { break-inside: avoid; page-break-inside: avoid; }
+  thead { display: table-header-group; }
   th, td { border: 1px solid var(--line); padding: 5pt 7pt; text-align: left; vertical-align: top; }
   th { background: var(--soft); }
   a { color: var(--accent); text-decoration: none; }
@@ -47,6 +49,8 @@
   <h3>Contents</h3>
   <ol class="toc">
     <li>Stage 0: Setup <span class="muted">(completed November 10, 2026)</span></li>
+    <li>Stage 1: Backend and database <span class="muted">(completed November 10, 2026)</span></li>
+    <li>Stage 2: Accounts and security <span class="muted">(completed November 10, 2026)</span></li>
   </ol>
   <h3>How each stage works</h3>
   <ol>
@@ -386,6 +390,153 @@ cd backend
 
   <h3>Next: Stage 2, accounts and security</h3>
   <p>Sign up, log in and log out, with passwords stored safely, and tests proving each user can only ever see their own data.</p>
+</section>
+
+<!-- ============================================================ STAGE 2 -->
+<section class="stage" id="stage-2">
+  <h2>Stage 2: Accounts and security</h2>
+
+  <div class="box">
+    <p><b>Goal:</b> let people create accounts, and make sure each person can only ever see and change their own data.</p>
+    <p><b>Result:</b> sign up, log in, log out, change password and delete account; a "my saved jobs" list as the first private
+    data; protection against password guessing and forged requests; 36 passing tests (20 new), and a check in a real browser.
+    Commit <code>be389dc</code>.</p>
+  </div>
+
+  <h3>1. How a login works</h3>
+  <div class="flow">
+    <span class="step">You send email<br>+ password once</span><span class="arrow">→</span>
+    <span class="step">Server checks it against<br>the stored hash</span><span class="arrow">→</span>
+    <span class="step">Server makes a random token,<br>stores only its hash</span><span class="arrow">→</span>
+    <span class="step">Browser keeps the token<br>in a cookie</span><span class="arrow">→</span>
+    <span class="step">Every later request carries<br>the cookie automatically</span>
+  </div>
+  <p>The password travels once. After that, the cookie proves who you are, the way a wristband works at an event: show it at the
+  door instead of your ID every time. Logging out deletes the server's record, so the wristband stops working even if someone copied it.</p>
+
+  <h3>2. Decisions made in this stage</h3>
+  <table>
+    <tr><th style="width:30%">Decision</th><th>Why</th></tr>
+    <tr><td><b>Build login ourselves</b> instead of a paid service (Auth0, Clerk)</td><td>No monthly fee, no third party holding user data,
+      and it's small enough to understand fully. "Sign in with Google" can be added later.</td></tr>
+    <tr><td><b>Cookie sessions</b> instead of tokens in the page (JWT in localStorage)</td><td>An HttpOnly cookie can't be read by
+      JavaScript, so a malicious script on the page can't steal it. Sessions live in the database, so logout and "log out everywhere" really work.</td></tr>
+    <tr><td><b>Argon2id</b> for passwords</td><td>The current recommended algorithm: deliberately slow and memory-hungry, so guessing passwords from a stolen database is impractical.</td></tr>
+    <tr><td><b>Minimum 10 characters</b>, no "must include a symbol" rules</td><td>Length matters most. Current guidance (NIST) advises against
+      complexity rules, which push people toward predictable patterns like <code>Password1!</code>.</td></tr>
+    <tr><td><b>Not yet:</b> email verification and "forgot password"</td><td>Both need the site to send email, which needs an email service.
+      Added before launch.</td></tr>
+  </table>
+
+  <h3>3. Passwords (app/security.py)</h3>
+<pre>hash_password("correct horse battery")
+→ "$argon2id$v=19$m=65536,t=3,p=4$Wq3k…$Jt9x…"</pre>
+  <ul>
+    <li><b>One-way:</b> a hash can check a guess, but can't be turned back into the password. The database never holds the password itself.</li>
+    <li><b>Salt:</b> each hash includes random data, so two people with the same password get different hashes.</li>
+    <li><b>Slow on purpose:</b> <code>m=65536</code> means 64 MB of memory per check. One login barely notices; an attacker trying billions of guesses can't afford it.</li>
+    <li><b>Same answer for a wrong email and a wrong password:</b> "Email or password is incorrect." When an email doesn't exist, the server still runs a
+      full hash check on a dummy hash, so the response time doesn't give it away either.</li>
+  </ul>
+
+  <h3>4. The login cookie (app/auth.py)</h3>
+<pre>response.set_cookie("ja_session", token, max_age=30 days,
+                    httponly=True, samesite="lax", secure=settings.cookie_secure)</pre>
+  <table>
+    <tr><th style="width:24%">Setting</th><th>What it protects against</th></tr>
+    <tr><td><code>httponly</code></td><td>JavaScript on the page can't read the cookie. Verified in the browser: <code>document.cookie</code> doesn't show it.</td></tr>
+    <tr><td><code>samesite="lax"</code></td><td>The browser won't attach the cookie to most requests started by other websites.</td></tr>
+    <tr><td><code>secure</code></td><td>Only sent over HTTPS. Off on the laptop (plain <code>http://localhost</code>), <b>must be on</b> for the real site (Stage 9).</td></tr>
+    <tr><td>Token stored as a hash</td><td>The <code>sessions</code> table keeps only a SHA-256 hash of each token, so a leaked database can't be used to log in.</td></tr>
+  </table>
+  <p>Every private endpoint asks for <code>user: User = Depends(current_user)</code>. That one function reads the cookie, finds an unexpired
+  session, and returns the user, or stops the request with <b>401 "Please log in."</b> Private routes can't forget the check, because
+  they can't get a user without it.</p>
+
+  <h3>5. Each user sees only their own data (app/routes_matches.py)</h3>
+<pre>select(JobMatch).where(JobMatch.id == match_id, JobMatch.user_id == user.id)</pre>
+  <p>Every query includes <code>user_id == user.id</code>. If Bo asks for Ana's saved job #7, the query finds nothing, and Bo gets
+  <b>404 Not Found</b>, exactly the same answer as for a job that doesn't exist. Answering "403 Forbidden" would confirm item #7
+  exists, which is itself a small leak.</p>
+  <table>
+    <tr><th style="width:36%">Endpoint</th><th>Does</th></tr>
+    <tr><td><code>POST /api/auth/signup</code></td><td>Create an account and log in.</td></tr>
+    <tr><td><code>POST /api/auth/login</code> / <code>logout</code></td><td>Start / end this browser's session.</td></tr>
+    <tr><td><code>GET /api/auth/me</code></td><td>Who is logged in.</td></tr>
+    <tr><td><code>POST /api/auth/change-password</code></td><td>Needs the current password; logs out every <i>other</i> browser.</td></tr>
+    <tr><td><code>DELETE /api/auth/me</code></td><td>Needs the password; deletes the user, their sessions, saved jobs and resumes. Shared jobs stay.</td></tr>
+    <tr><td><code>GET/POST /api/matches</code></td><td>List / save my jobs.</td></tr>
+    <tr><td><code>PATCH/DELETE /api/matches/{id}</code></td><td>Change status (new, approved, skipped, applied) / remove. Own items only.</td></tr>
+  </table>
+
+  <h3>6. Defenses against attacks</h3>
+  <table>
+    <tr><th style="width:24%">Attack</th><th>What it is</th><th style="width:34%">Defense</th></tr>
+    <tr><td>Password guessing</td><td>Trying many passwords on one account</td><td>After 5 failures for an email (or 20 from one
+      address) in 15 minutes, logins are refused with <b>429</b>, even with the right password (<code>ratelimit.py</code>).</td></tr>
+    <tr><td>Account discovery</td><td>Finding out which emails have accounts</td><td>Identical login errors and timing. (Sign-up still says
+      "already exists"; hiding that needs email verification, added later.)</td></tr>
+    <tr><td>CSRF (forged requests)</td><td>A bad website makes your browser send "delete my account" with your cookie</td>
+      <td>Requests that change something must come from our own pages: the <code>Origin</code> header is checked (<code>main.py</code>). Plus SameSite cookies.</td></tr>
+    <tr><td>Cross-site reading</td><td>A bad website reads your data through your browser</td><td><b>CORS</b> lets only our React app's address read API answers.</td></tr>
+    <tr><td>Clickjacking</td><td>Our page shown invisibly inside another site to trick clicks</td><td><code>X-Frame-Options: DENY</code></td></tr>
+    <tr><td>Stolen session</td><td>Someone who knew the old password stays logged in</td><td>Changing the password ends every other session.</td></tr>
+  </table>
+
+  <h3>7. Tests (backend/tests/test_auth.py, test_matches.py)</h3>
+  <p>Each test plays an attacker or a careless client. A few examples:</p>
+  <ul>
+    <li>The stored password starts with <code>$argon2id$</code> and doesn't contain the password; the stored token isn't the cookie's token.</li>
+    <li>A wrong password and an unknown email give byte-for-byte the same answer.</li>
+    <li>After logout, replaying the old cookie fails; an expired session fails.</li>
+    <li>5 wrong guesses, then the right password is still refused; other accounts are unaffected.</li>
+    <li>Two browsers: changing the password on one logs out the other.</li>
+    <li>Bo can't list, change or delete Ana's saved jobs, and "Ana's item" looks identical to "no such item."</li>
+    <li>A request from <code>https://evil.example</code> is blocked; one from our frontend's address works.</li>
+  </ul>
+  <p>Then the same flow was run in a real browser against the running server with a throwaway account (sign up, save a job, log out,
+  log back in, delete the account), which was deleted afterwards. The database was left with 0 users.</p>
+  <div class="box tip"><p><b>A bug the tests caught:</b> one test failed because failed-login counts from the previous test carried over and
+  triggered the 429 limit. The limiter is now reset before every test. Tests must not affect each other.</p></div>
+
+  <h3>8. Try it yourself (docs page)</h3>
+  <ol>
+    <li>Open <code>http://127.0.0.1:8000/docs</code> (server running, see Stage 1, section 10).</li>
+    <li><b>POST /api/auth/signup</b> → Try it out → body <code>{"email": "you@example.com", "password": "at least ten chars"}</code> → Execute.</li>
+    <li><b>GET /api/auth/me</b> → Execute: it knows who you are, because the browser now holds the cookie.</li>
+    <li>Copy a job <code>id</code> from <b>GET /api/jobs</b>, then <b>POST /api/matches</b> with <code>{"job_id": "…"}</code>, then <b>GET /api/matches</b>.</li>
+    <li><b>POST /api/auth/logout</b>, then <b>GET /api/auth/me</b> again: 401.</li>
+    <li>Clean up: log in again and use <b>DELETE /api/auth/me</b> with <code>{"password": "…"}</code>.</li>
+  </ol>
+
+  <h3>9. Words used in this stage</h3>
+  <table>
+    <tr><th style="width:22%">Term</th><th>Meaning</th></tr>
+    <tr><td>Authentication</td><td>Proving who you are (logging in).</td></tr>
+    <tr><td>Authorization</td><td>What you're allowed to do once known (only your own data).</td></tr>
+    <tr><td>Hash</td><td>A one-way fingerprint of data. The same input always gives the same fingerprint; the fingerprint can't be reversed.</td></tr>
+    <tr><td>Salt</td><td>Random data mixed into each password hash so identical passwords hash differently.</td></tr>
+    <tr><td>Session</td><td>One login on one browser, remembered by the server until logout or expiry.</td></tr>
+    <tr><td>Cookie</td><td>A small value a website stores in your browser, sent back with each request to that site.</td></tr>
+    <tr><td>Origin</td><td>The scheme + host + port of a page, e.g. <code>http://localhost:5173</code>.</td></tr>
+    <tr><td>CSRF</td><td>Cross-Site Request Forgery: another site triggering actions using your logged-in browser.</td></tr>
+    <tr><td>CORS</td><td>Cross-Origin Resource Sharing: the rules for which other origins may read an API's answers.</td></tr>
+    <tr><td>Rate limiting</td><td>Capping how often something can be tried in a time window.</td></tr>
+    <tr><td>401 / 403 / 409 / 429</td><td>Not logged in / not allowed / conflicts with existing data / too many attempts.</td></tr>
+  </table>
+
+  <h3>10. Concepts to study (pick what interests you)</h3>
+  <ul>
+    <li><b>Password storage:</b> <a href="https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html">OWASP Password Storage cheat sheet</a></li>
+    <li><b>Sessions and cookies:</b> <a href="https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html">OWASP Session Management cheat sheet</a></li>
+    <li><b>CSRF:</b> <a href="https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html">OWASP CSRF Prevention cheat sheet</a></li>
+    <li><b>CORS:</b> <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/CORS">MDN: CORS</a></li>
+    <li><b>Access control (only your own data):</b> <a href="https://owasp.org/Top10/A01_2021-Broken_Access_Control/">OWASP: Broken Access Control</a>, the #1 web risk</li>
+    <li><b>FastAPI dependencies:</b> <a href="https://fastapi.tiangolo.com/tutorial/dependencies/">fastapi.tiangolo.com/tutorial/dependencies</a></li>
+  </ul>
+
+  <h3>Next: Stage 3, frontend</h3>
+  <p>The React website: a login page and a job list page that talk to this backend, the first part that looks like a real product.</p>
 </section>
 
 </body>

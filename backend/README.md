@@ -34,7 +34,7 @@ python3 -m venv .venv
 | `app/__init__.py` | Lets the backend import the shared engine in `../jobagent` |
 | `app/config.py` | Settings from `../.env` (database address, 21-day cutoff, allowed websites, login rules) |
 | `app/db.py` | Database connection and per-request sessions |
-| `app/models.py` | The tables: boards, jobs, users, job_matches, resumes, api_calls |
+| `app/models.py` | The tables: boards, jobs, users, sessions, job_matches, resumes, api_calls |
 | `app/fetching.py` | The shared fetch: saves every posting, marks missing ones closed |
 | `app/cli.py` | `seed-boards` and `fetch` commands |
 | `app/schemas.py` | The shape of each API response |
