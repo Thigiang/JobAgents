@@ -146,6 +146,58 @@ export type Tailoring = {
   report: TailoringReport | null;
 };
 
+export type StandardAnswer = { question: string; answer: string };
+
+export type Applicant = {
+  first_name: string;
+  last_name: string;
+  email: string;
+  phone: string;
+  location: string;
+  linkedin: string;
+  github: string;
+  website: string;
+  answers: StandardAnswer[];
+  updated_at?: string | null;
+};
+
+export type Draft = {
+  id: number;
+  match_id: number;
+  kind: "cover_letter" | "question";
+  question: string;
+  max_words: number;
+  status: "queued" | "running" | "done" | "failed";
+  waiting_for: "limit" | "site_limit" | "off" | null;
+  requested_at: string;
+  finished_at: string | null;
+  error: string | null;
+  text: string | null;
+  report: {
+    claims: { claim: string; evidence: string }[];
+    placeholders: { placeholder: string; what_to_write: string }[];
+    limitations: string[];
+    review: { verdict: string; findings: { severity: string; issue: string }[]; action: string | null };
+    unresolved: string[];
+    words: number;
+  } | null;
+  cost_usd: number | null;
+  test_only: boolean;
+};
+
+export type ApplyKit = {
+  match_id: number;
+  status: MatchStatus;
+  applied_at: string | null;
+  job: JobSummary;
+  apply_url: string;
+  ai_mode: "off" | "fake" | "live";
+  resume: Resume | null;
+  tailoring: Tailoring | null;
+  applicant: Applicant;
+  drafts: Draft[];
+};
+
 export type JobFilters = {
   q?: string;
   location?: string;
@@ -251,4 +303,12 @@ export const api = {
   tailorings: (matchId: number) => request<Tailoring[]>(`/matches/${matchId}/tailorings`),
   deleteTailoring: (id: number) => request<void>(`/tailorings/${id}`, { method: "DELETE" }),
   tailoringFileUrl: (id: number, kind: "file" | "pdf") => `/api/tailorings/${id}/download?kind=${kind}`,
+
+  // apply kit
+  applicant: () => request<Applicant>("/applicant"),
+  saveApplicant: (a: Applicant) => request<Applicant>("/applicant", { method: "PUT", body: a }),
+  kit: (matchId: number) => request<ApplyKit>(`/matches/${matchId}/kit`),
+  requestDraft: (matchId: number, kind: Draft["kind"], question = "", max_words?: number) =>
+    request<Draft>(`/matches/${matchId}/drafts`, { method: "POST", body: { kind, question, max_words } }),
+  deleteDraft: (id: number) => request<void>(`/drafts/${id}`, { method: "DELETE" }),
 };

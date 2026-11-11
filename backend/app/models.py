@@ -228,3 +228,51 @@ class TailoredResume(Base):
     file_name: Mapped[str | None] = mapped_column(String(200))  # download name, without extension
     cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(10, 5))
     test_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+
+class ApplicantDetails(Base):
+    """What a user types into every application form: contact details and standard answers. Shown only to
+    them, on their apply kits, with copy buttons. Deleted with the account."""
+    __tablename__ = "applicant_details"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    first_name: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    last_name: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    email: Mapped[str] = mapped_column(String(320), default="", server_default="")   # may differ from the login
+    phone: Mapped[str] = mapped_column(String(50), default="", server_default="")
+    location: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    linkedin: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    github: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    website: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    # Standard questions and the user's answers: [{"question": "...", "answer": "..."}]
+    answers: Mapped[list] = mapped_column(JSONB, default=list, server_default="[]")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now(), nullable=False)
+
+
+class ApplicationDraft(Base):
+    """A cover letter or an answer to one application question, drafted by Claude on request from the user's
+    resume and facts only, then checked and reviewed. The user edits and submits it themselves."""
+    __tablename__ = "application_drafts"
+    __table_args__ = (
+        CheckConstraint("status IN ('queued','running','done','failed')", name="draft_status_known"),
+        CheckConstraint("kind IN ('cover_letter','question')", name="draft_kind_known"),
+        Index("ix_application_drafts_waiting", "requested_at", postgresql_where=sql_text("status IN ('queued','running')")),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    match_id: Mapped[int] = mapped_column(ForeignKey("job_matches.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    question: Mapped[str] = mapped_column(Text, default="", server_default="")   # the employer's question
+    max_words: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(10), default="queued", server_default="queued")
+    requested_at: Mapped[datetime] = _now()
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    error: Mapped[str | None] = mapped_column(Text)
+    text: Mapped[str | None] = mapped_column(Text)            # the final draft
+    report: Mapped[dict | None] = mapped_column(JSONB)        # claims, placeholders, checks, review
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(10, 5))
+    test_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")

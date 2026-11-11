@@ -20,10 +20,11 @@ from .routes_profile import router as profile_router
 from .routes_resumes import router as resumes_router
 from .routes_scoring import router as scoring_router
 from .routes_tailoring import router as tailoring_router
+from .routes_apply import router as apply_router
 
 app = FastAPI(
     title="JobAgents API",
-    version="0.6.0",
+    version="0.7.0",
     description="Backend for the JobAgents website. Stage 1: the shared job database. "
                 "Stage 2: accounts, and each user's saved jobs. "
                 "Stage 4: each user's profile (search settings) and resumes. "
@@ -85,6 +86,7 @@ app.include_router(profile_router)
 app.include_router(resumes_router)
 app.include_router(scoring_router)
 app.include_router(tailoring_router)
+app.include_router(apply_router)
 
 
 @app.get("/", include_in_schema=False)

@@ -1,10 +1,11 @@
-// The user's profile: their resume, and the search settings that decide which jobs they see and which get scored.
+// The user's profile: their resume, the search settings, and their application details that decide which jobs they see and which get scored.
 // While editing, a live count shows how many open jobs the settings let through (nothing is saved until "Save").
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 
 import { api, type Profile } from "../api";
+import ApplicantSection from "../components/ApplicantSection";
 import PhraseInput from "../components/PhraseInput";
 import ResumeSection from "../components/ResumeSection";
 import { Button, Card, ErrorNote } from "../components/ui";
@@ -40,6 +41,7 @@ export default function ProfilePage() {
       {profile.isPending && <p className="text-slate-500">Loading…</p>}
       {/* The form starts from what the server has, once it has loaded; after that it keeps its own copy. */}
       {profile.data && <SearchSettings saved={{ ...EMPTY, ...profile.data }} />}
+      <ApplicantSection />
     </div>
   );
 }
@@ -113,7 +115,7 @@ function SearchSettings({ saved }: { saved: Profile }) {
           </label>
         </fieldset>
 
-        <Preview data={preview.data} loading={preview.isFetching} error={preview.error as Error | null} />
+        <Preview data={preview.data} loading={preview.isFetching} error={preview.error as Error | null} noTitles={form.title_include.length === 0} />
 
         <label className="block">
           <span className="mb-1 block text-sm font-medium text-slate-700">What you're looking for</span>
@@ -142,7 +144,7 @@ function SearchSettings({ saved }: { saved: Profile }) {
   );
 }
 
-function Preview({ data, loading, error }: { data?: { open_jobs: number; matching: number; blocked: number; examples: { id: string; title: string; company: string }[] }; loading: boolean; error: Error | null }) {
+function Preview({ data, loading, error, noTitles }: { data?: { open_jobs: number; matching: number; blocked: number; examples: { id: string; title: string; company: string }[] }; loading: boolean; error: Error | null; noTitles: boolean }) {
   if (error) return <ErrorNote>{error.message}</ErrorNote>;
   if (!data) return null;
   return (
@@ -150,6 +152,7 @@ function Preview({ data, loading, error }: { data?: { open_jobs: number; matchin
       <p className="font-medium text-blue-900">
         {data.matching.toLocaleString()} of {data.open_jobs.toLocaleString()} open jobs fit these settings
       </p>
+      {noTitles && <p className="text-blue-800">Add at least one job title above: without one, no jobs are matched or scored.</p>}
       {data.blocked > 0 && (
         <p className="text-blue-800">
           {data.blocked} more {data.blocked === 1 ? "was" : "were"} left out for asking too many years or a PhD.

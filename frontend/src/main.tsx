@@ -8,6 +8,7 @@ import { RequireLogin } from "./auth";
 import Layout from "./components/Layout";
 import "./index.css";
 import AccountPage from "./pages/AccountPage";
+import ApplyKitPage from "./pages/ApplyKitPage";
 import JobDetailPage from "./pages/JobDetailPage";
 import JobsPage from "./pages/JobsPage";
 import LoginPage from "./pages/LoginPage";
@@ -29,6 +30,7 @@ createRoot(document.getElementById("root")!).render(
             <Route path="/jobs" element={<JobsPage />} />
             <Route path="/jobs/:jobId" element={<JobDetailPage />} />
             <Route path="/matches" element={<MatchesPage />} />
+            <Route path="/matches/:matchId/apply" element={<ApplyKitPage />} />
             <Route path="/saved" element={<Navigate to="/matches" replace />} />  {/* old address */}
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/account" element={<AccountPage />} />

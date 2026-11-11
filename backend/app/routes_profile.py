@@ -35,6 +35,8 @@ def save_profile(body: ProfileIn, user: User = Depends(current_user), db: Sessio
 def preview(body: ProfileIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     search = search_settings(body)
     jobs = open_jobs(db)
+    if not body.title_include:   # the worker matches nothing without a title keyword (see scoring.match_user)
+        return FilterPreview(open_jobs=len(jobs), matching=0, blocked=0, examples=[])
     results = [(job, check(job, search)) for job in jobs]
     matching = [job for job, result in results if result == "match"]
     return FilterPreview(

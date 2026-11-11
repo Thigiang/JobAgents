@@ -4,7 +4,7 @@ Each round:
   1. Match (free). For each active user, add the open jobs that pass their profile's filters to their list
      (job_matches, origin "auto"). Only redone when their settings changed or new jobs arrived.
   2. Full analyses the user asked for (they're waiting for these, so they go first).
-  3. Tailored resumes the user asked for (app/tailoring.py), one per user per round.
+  3. Tailored resumes and application answers the user asked for (app/tailoring.py, app/drafting.py).
   4. Screen (paid). Score unscored matches with Claude, one user at a time, a batch per user: the prompt
      and resume are the same for the whole batch, so the API caches them and later calls cost less.
 
@@ -129,8 +129,11 @@ def match_user(db: Session, user: User, profile: Profile) -> int:
     search = search_settings(profile)
     mine = {m.job_id: m for m in db.scalars(select(JobMatch).where(JobMatch.user_id == user.id))}
     added = 0
-    for job in open_jobs(db):
-        fits = check(job, search) == "match"
+    # Without any job-title keyword, every open job would "fit" (thousands), and scoring them would use up the
+    # user's credit on random jobs. So nothing is matched until they name at least one title.
+    has_titles = bool(profile.title_include)
+    for job in open_jobs(db) if has_titles or mine else []:
+        fits = has_titles and check(job, search) == "match"
         match = mine.get(job.id)
         if fits and match is None:
             db.add(JobMatch(user_id=user.id, job_id=job.id, origin="auto", status="new"))
@@ -312,12 +315,13 @@ class RoundReport:
     matched: int = 0
     analyzed: int = 0
     tailored: int = 0
+    drafted: int = 0
     screened: int = 0
     stopped: str | None = None
 
     @property
     def busy(self) -> bool:
-        return bool(self.matched or self.analyzed or self.tailored or self.screened)
+        return bool(self.matched or self.analyzed or self.tailored or self.drafted or self.screened)
 
 
 def run_round(db: Session) -> RoundReport:
@@ -338,6 +342,8 @@ def run_round(db: Session) -> RoundReport:
         # Tailorings the users asked for (they need the full analysis, so they come after it).
         from .tailoring import run_tailorings
         run_tailorings(db, users, report)
+        from .drafting import run_drafts
+        run_drafts(db, users, report)       # cover letters and answers the users asked for
         # Round robin: whoever was scored longest ago goes first.
         last_scored = {uid: t for uid, t in db.execute(
             select(JobMatch.user_id, func.max(JobMatch.scored_at)).group_by(JobMatch.user_id))}

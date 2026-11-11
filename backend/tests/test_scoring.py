@@ -415,3 +415,17 @@ def test_status_says_when_matching_is_still_to_come(make_client, db, jobs, setti
     assert after["matching"] is False and after["scored"] == 5 and after["waiting"] == 0
     ana.put("/api/profile", json={"title_include": ["nurse"]})
     assert ana.get("/api/scoring/status").json()["matching"] is True
+
+
+def test_no_title_keywords_means_no_auto_matches(make_client, db, jobs, settings):
+    """An empty title list would match every open job and spend the user's credit on random ones."""
+    settings(scorer_mode="fake")
+    c = member(make_client, "a@example.com", profile={"locations": ["remote"]})
+    run_round(db)
+    assert my(c) == {}
+    assert c.put("/api/profile", json=DATA).status_code == 200
+    run_round(db)
+    assert len(my(c)) == 5
+    assert c.put("/api/profile", json={"locations": ["remote"]}).status_code == 200   # titles removed again
+    run_round(db)
+    assert my(c) == {}          # untouched auto matches are hidden (kept as "filtered"), not scored further

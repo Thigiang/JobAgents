@@ -96,9 +96,10 @@ def test_preview_filters_like_the_cli(make_client, jobs):
     assert ana.get("/api/profile").json()["title_include"] == []   # previewing saves nothing
 
 
-def test_empty_settings_let_everything_through(make_client, jobs):
+def test_no_title_keywords_match_nothing(make_client, jobs):
+    """Like the worker: without a job title, nothing is matched (otherwise every job would be, and scored)."""
     preview = user(make_client, "ana@example.com").post("/api/profile/preview", json={}).json()
-    assert preview["matching"] == preview["open_jobs"] == 9
+    assert preview["matching"] == 0 and preview["open_jobs"] == 9
 
 
 def test_job_list_fits_my_profile(make_client, client, jobs):

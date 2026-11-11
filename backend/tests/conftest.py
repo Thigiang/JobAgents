@@ -42,7 +42,7 @@ def migrated():
 @pytest.fixture
 def db():
     with engine.begin() as conn:  # empty every table before each test
-        conn.execute(text("TRUNCATE api_calls, tailored_resumes, resumes, profiles, job_matches, sessions, users, jobs, boards "
+        conn.execute(text("TRUNCATE api_calls, application_drafts, applicant_details, tailored_resumes, resumes, profiles, job_matches, sessions, users, jobs, boards "
                           "RESTART IDENTITY CASCADE"))
     shutil.rmtree(STORAGE_DIR, ignore_errors=True)  # ...and every uploaded file
     with SessionLocal() as session:

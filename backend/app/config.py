@@ -67,6 +67,15 @@ class Settings(BaseSettings):
     # Assumed cost when checking limits before starting: the CLI's real runs cost about $0.50 (tailoring
     # plus audit, with revisions).
     tailoring_estimate_usd: float = 0.60
+    # ---- application answers (Stage 7): cover letters and answers to form questions, on request
+    drafting_model: str = "claude-opus-5-5"
+    drafting_effort: str = "medium"
+    review_effort: str = "low"                # the independent reviewer of a draft
+    drafting_max_revisions: int = 1           # one more round if the free checks find problems
+    # Checked before starting: at most 2 drafting calls and 1 review call.
+    drafting_estimate_usd: float = 0.25
+    max_drafts_per_job: int = 10
+
     # How resumes become PDFs: "docker" (the locked-down sandbox, see app/render.py) or "fake" (no PDF,
     # a made-up page count; for tests).
     renderer: Literal["docker", "fake"] = "docker"

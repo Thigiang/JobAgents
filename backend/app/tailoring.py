@@ -77,31 +77,36 @@ def prompts(page_limit: int, preferences: str) -> Prompts:
 
 @dataclass
 class Caller:
-    """Makes the pipeline's Claude calls and logs each one's cost against the user."""
+    """Makes a pipeline's Claude calls and logs each one's cost against the user.
+    `pick(step)` gives (model, effort) for a step; `fake(step, system, schema)` answers in test mode."""
     db: Session
     user_id: int
     job_id: str
-    fake: bool
+    fake_mode: bool
+    pick: object = None
+    fake: object = None
     spent: float = 0.0
 
     def __post_init__(self):
-        self.client = None if self.fake else anthropic.Anthropic()
+        self.client = None if self.fake_mode else anthropic.Anthropic()
+        if self.pick is None:      # tailoring's own models
+            s = get_settings()
+            self.pick = lambda step: (s.audit_model if step == "audit" else s.tailoring_model, s.tailoring_effort)
+        if self.fake is None:
+            self.fake = _fake_response
 
     def __call__(self, step, system, messages, schema):
-        s = get_settings()
-        model = FAKE_MODEL if self.fake else (s.audit_model if step == "audit" else s.tailoring_model)
-        usage = Usage(model)
-        if self.fake:
-            response = _fake_response(step, system, schema)
-        else:
-            try:
-                response = _call(self.client, model, s.tailoring_effort, system, messages, schema, usage)
-            finally:   # a call that was answered is billed even if its result can't be used
-                if any(usage.tokens.values()):
-                    self._log(step, usage)
+        if self.fake_mode:
+            response = self.fake(step, system, schema)
+            self._log(step, Usage(FAKE_MODEL))
             return response
-        self._log(step, usage)
-        return response
+        model, effort = self.pick(step)
+        usage = Usage(model)
+        try:
+            return _call(self.client, model, effort, system, messages, schema, usage)
+        finally:   # a call that was answered is billed even if its result can't be used
+            if any(usage.tokens.values()):
+                self._log(step, usage)
 
     def _log(self, step, usage):
         log_call(self.db, self.user_id, self.job_id, step, usage)
@@ -179,7 +184,7 @@ def tailor_one(db: Session, user: User, t: TailoredResume) -> None:
     job = db.get(Job, match.job_id)
     resume = db.get(Resume, t.resume_id) if t.resume_id else None
     profile = db.get(Profile, user.id)
-    caller = Caller(db, user.id, job.id, fake=s.scorer_mode == "fake")
+    caller = Caller(db, user.id, job.id, fake_mode=s.scorer_mode == "fake")
     try:
         if resume is None:
             raise CantTailor("The resume this was asked for has been deleted. Upload or choose a resume and try again.")
@@ -222,7 +227,7 @@ def tailor_one(db: Session, user: User, t: TailoredResume) -> None:
         else:
             t.status, t.started_at = "queued", None
     else:
-        _save(t, job, doc, report, final, caller.fake)
+        _save(t, job, doc, report, final, caller.fake_mode)
     t.cost_usd = Decimal(str(round((float(t.cost_usd or 0)) + caller.spent, 5)))
     db.commit()
 

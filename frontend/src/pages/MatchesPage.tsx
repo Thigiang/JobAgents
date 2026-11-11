@@ -98,6 +98,12 @@ function MatchCard({ match: m, busy, onStatus, onRemove, onRescore }:
                   className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm">
             {Object.entries(STATUS_LABELS).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
           </select>
+          {(m.status === "approved" || m.status === "applied") && (
+            <Link to={`/matches/${m.id}/apply`} aria-label={`Apply kit for ${m.job.title}`}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-100">
+              Apply kit
+            </Link>
+          )}
           {(m.stale || m.scoring === "failed") && (
             <Button variant="secondary" disabled={busy} onClick={onRescore}>Score again</Button>
           )}

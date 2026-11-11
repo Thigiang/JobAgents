@@ -1,6 +1,7 @@
 """The shapes of the data the API sends back (JSON). FastAPI uses these to check responses and to
 write the documentation page at /docs. They are deliberately separate from the tables in models.py,
 so the API only ever shows the fields chosen here."""
+import re
 from datetime import date, datetime
 from typing import Annotated, Literal
 
@@ -232,3 +233,79 @@ class TailoringOut(BaseModel):
     cost_usd: float | None
     test_only: bool
     report: dict | None   # edits with their original wording, audit, gaps, questions
+
+
+# ---- apply kit (Stage 7)
+
+Line = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
+
+
+class StandardAnswer(BaseModel):
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    answer: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
+
+
+DEFAULT_QUESTIONS = ["Authorized to work in the US", "Need visa sponsorship now or in future", "Earliest start date",
+                     "Willing to relocate"]
+
+
+class ApplicantIn(BaseModel):
+    """What goes into every application form. Shown only to you, as text with copy buttons."""
+    first_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] = ""
+    last_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] = ""
+    email: Annotated[str, StringConstraints(strip_whitespace=True, max_length=320)] = ""
+    phone: Annotated[str, StringConstraints(strip_whitespace=True, max_length=50)] = ""
+    location: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] = ""
+    linkedin: Line = ""
+    github: Line = ""
+    website: Line = ""
+    answers: list[StandardAnswer] = Field(default_factory=list, max_length=30)
+
+    @field_validator("email")
+    @classmethod
+    def email_or_empty(cls, v: str) -> str:
+        if v and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", v):
+            raise ValueError("Enter a valid email address, or leave it empty")
+        return v
+
+
+class ApplicantOut(ApplicantIn):
+    updated_at: datetime | None = None
+
+
+class DraftRequest(BaseModel):
+    kind: Literal["cover_letter", "question"]
+    question: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ""
+    max_words: int | None = Field(None, ge=50, le=500, description="Default: 250 for a cover letter, 150 for an answer")
+
+
+class DraftOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    match_id: int
+    kind: Literal["cover_letter", "question"]
+    question: str
+    max_words: int
+    status: Literal["queued", "running", "done", "failed"]
+    waiting_for: Literal["limit", "site_limit", "off"] | None = None
+    requested_at: datetime
+    finished_at: datetime | None
+    error: str | None
+    text: str | None
+    report: dict | None   # claims with evidence, placeholders, checks, the review
+    cost_usd: float | None
+    test_only: bool
+
+
+class ApplyKit(BaseModel):
+    match_id: int
+    status: str
+    applied_at: datetime | None
+    job: JobSummary
+    apply_url: str            # the page with the form (Lever and Ashby keep it on a sub-page)
+    ai_mode: Literal["off", "fake", "live"]
+    resume: ResumeOut | None  # the active resume, if not tailored
+    tailoring: TailoringOut | None   # the newest finished tailored resume for this job
+    applicant: ApplicantOut
+    drafts: list[DraftOut]

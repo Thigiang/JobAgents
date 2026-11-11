@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router";
 
 import { api } from "../api";
-import SaveButton from "../components/SaveButton";
+import SaveButton, { useMatches } from "../components/SaveButton";
 import ScorePanel from "../components/ScorePanel";
 import { Card, ErrorNote, SOURCE_NAMES, ago } from "../components/ui";
 
@@ -12,6 +12,7 @@ export default function JobDetailPage() {
   const { jobId = "" } = useParams();
   const navigate = useNavigate();
   const job = useQuery({ queryKey: ["job", jobId], queryFn: () => api.job(jobId) });
+  const match = useMatches().data?.find((m) => m.job.id === jobId);
 
   return (
     <div className="space-y-4">
@@ -29,8 +30,14 @@ export default function JobDetailPage() {
                 {job.data.closed_at && " · This posting has closed"}
               </p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <SaveButton jobId={job.data.id} />
+              {match && (
+                <Link to={`/matches/${match.id}/apply`}
+                      className="inline-flex items-center whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-800 hover:bg-slate-100">
+                  Apply kit
+                </Link>
+              )}
               <a href={job.data.url} target="_blank" rel="noopener noreferrer"
                  className="inline-flex items-center whitespace-nowrap rounded-lg bg-blue-700 px-3.5 py-2 text-sm font-medium text-white hover:bg-blue-800">
                 View posting ↗

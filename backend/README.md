@@ -64,6 +64,8 @@ docker build -t jobagents-render:1 render
 | `app/render.py` | Makes PDFs inside the locked-down Docker sandbox (no network, no server files, time limits) |
 | `app/routes_tailoring.py` | `/api/matches/{id}/tailor`, `/api/tailorings/*`: ask, follow, read changes, download, delete |
 | `render/` | The sandbox image: `Dockerfile` and the `render.sh` it runs |
+| `app/routes_apply.py` | `/api/applicant`, `/api/matches/{id}/kit`, drafts: the apply kit |
+| `app/drafting.py` | Cover letters and answers to form questions: drafted, fact-checked, reviewed |
 | `app/main.py` | Creates the app; CSRF, CORS, upload-size and security headers; `/api/health`; `/` goes to the docs page |
 | `migrations/` | Alembic migrations (database version history) |
 | `tests/` | Tests for the fetch and the API |
@@ -93,4 +95,14 @@ container from `jobagents-render:1` for each PDF: no network, a read-only system
 visible, no Linux privileges, 1 GB of memory, 128 processes and a time limit. LaTeX also runs with
 shell commands off and file access limited to its own folder. Set `RENDERER=fake` to skip Docker
 (made-up page counts; the tests do this, apart from the ones marked for the sandbox).
+
+## Apply kit
+
+Each saved job has an apply kit (`/matches/{id}/apply` in the website): the employer's form link, the resume
+to attach, the user's details and standard answers with copy buttons, optional AI drafts, and "I've applied".
+The site never sends anything to an employer; the user submits the form.
+
+Drafts (a cover letter, or an answer to a pasted form question) use the same `SCORER_MODE` switch and limits:
+about $0.25 each, at most 2 drafting calls and 1 review call, started only with `DRAFTING_ESTIMATE_USD` of
+credit left. Claude writes from the resume and facts only and leaves `[placeholders]` for personal reasons.
 

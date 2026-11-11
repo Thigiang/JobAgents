@@ -190,7 +190,7 @@ function Bullets({ title, items }: { title: string; items: string[] }) {
   );
 }
 
-function Downloads({ t, small = false }: { t: Tailoring; small?: boolean }) {
+export function Downloads({ t, small = false }: { t: Tailoring; small?: boolean }) {
   const style = small ? "text-blue-700 hover:underline"
     : "inline-flex items-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-100";
   return (
