@@ -115,13 +115,45 @@ class MatchUpdate(BaseModel):
     status: UserStatus
 
 
+ScoringState = Literal["waiting", "scored", "failed", "off"]
+
+
 class MatchOut(BaseModel):
     id: int
     status: str
+    origin: str                   # auto (picked by your filters) or saved (you saved it)
     score: int | None
+    recommendation: str | None    # Strong match / Worth applying / Stretch application / Low priority
+    summary: str | None           # one sentence from the AI
+    scoring: ScoringState
+    score_error: str | None
+    stale: bool                   # scored with an older resume, facts or preferences
+    test_only: bool               # a free test score, not made by AI
+    has_analysis: bool
+    analysis_pending: bool
     created_at: datetime
+    scored_at: datetime | None
     applied_at: datetime | None
     job: JobSummary
+
+
+class MatchDetail(MatchOut):
+    verdict: dict | None          # the full screening result
+    analysis: dict | None         # the full analysis, if asked for
+
+
+class ScoringStatus(BaseModel):
+    mode: Literal["off", "fake", "live"]
+    spent_usd: float              # this month
+    limit_usd: float
+    resets_on: date
+    waiting: int                  # matches not scored yet
+    scored: int
+    stale: int
+    has_resume: bool
+    has_profile: bool
+    matching: bool                # settings or jobs changed; the worker will update the list shortly
+    paused: Literal["off", "no_resume", "limit", "site_limit"] | None
 
 
 # ---------------------------------------------------------------- profile and resumes (Stage 4)

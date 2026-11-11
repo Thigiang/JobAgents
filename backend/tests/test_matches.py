@@ -59,7 +59,7 @@ def test_users_cannot_see_or_touch_each_others_jobs(make_client, jobs):
         bo.patch(f"/api/matches/{mid}", json={"status": "skipped"}).json()
 
     still = ana.get("/api/matches").json()
-    assert [(m["id"], m["status"]) for m in still] == [(mid, "new")]
+    assert [(m["id"], m["status"]) for m in still] == [(mid, "approved")]  # saving by hand = "saved"
 
     # Both can save the same shared job, each in their own list.
     assert bo.post("/api/matches", json={"job_id": "greenhouse:acme:1"}).status_code == 201

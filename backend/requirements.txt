@@ -14,3 +14,4 @@ python-docx>=1.1,<2     # reads the text of Word resumes
 # Tests
 pytest>=8,<9
 httpx>=0.28,<1         # FastAPI's test client uses it
+anthropic>=1.11,<2      # Claude API (scoring, Stage 5)

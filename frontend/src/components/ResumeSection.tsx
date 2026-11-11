@@ -54,7 +54,7 @@ export default function ResumeSection() {
         {resumes.isPending && <p className="text-sm text-slate-500">Loading…</p>}
         {resumes.data && list.length === 0 && (
           <p className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-600">
-            No resume yet. Scoring (coming next) compares each job against it.
+            No resume yet. AI scoring compares each job against it.
           </p>
         )}
         <ul className="divide-y divide-slate-100">

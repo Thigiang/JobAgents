@@ -1,6 +1,7 @@
 """Settings, read from the project's .env file (and environment variables, which win)."""
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -34,6 +35,28 @@ class Settings(BaseSettings):
     storage_dir: Path = PROJECT_ROOT / "storage"
     max_resume_bytes: int = 2 * 1024 * 1024   # 2 MB; real resumes are far smaller
     max_resumes_per_user: int = 5
+
+    # ---- AI scoring (Stage 5)
+    # The safety switch. "off": nothing is scored. "fake": made-up scores, free, for building and testing
+    # the website. "live": real Claude calls, which cost money. Turned to "live" only on purpose.
+    scorer_mode: Literal["off", "fake", "live"] = "off"
+    scoring_model: str = "claude-opus-5-5"   # same as the CLI; a cheaper model only if it scores as well
+    scoring_effort: str = "low"
+    # Spending limits in US dollars. A user's limit resets on the 1st of each month. Placeholders until
+    # the free tier and prices are decided (Stage 8).
+    monthly_budget_free_usd: float = 2.00
+    monthly_budget_paid_usd: float = 20.00
+    # Protects the site owner: all scoring stops for the day once the whole site has spent this much.
+    site_daily_budget_usd: float = 10.00
+    # Assumed cost of the next call when checking limits (a screen is ~$0.04, plus ~$0.06 the first time
+    # in a batch), and of any call whose price is unknown.
+    call_estimate_usd: float = 0.10
+    analysis_estimate_usd: float = 0.20
+    # Only score for people who logged in recently, so the site doesn't pay for accounts nobody uses.
+    active_user_days: int = 14
+    worker_batch_size: int = 10      # jobs scored per user in a row (they share one cached prompt)
+    worker_sleep_seconds: int = 30   # pause when there is nothing to do
+    max_score_attempts: int = 3      # give up on a job after this many failed calls
 
 
 @lru_cache

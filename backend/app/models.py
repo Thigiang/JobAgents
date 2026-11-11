@@ -78,6 +78,8 @@ class User(Base):
     plan: Mapped[str] = mapped_column(String(20), default="free", server_default="free")  # free | paid
     created_at: Mapped[datetime] = _now()
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Last time they used the site (updated at most hourly). Scoring runs only for recent users.
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class UserSession(Base):
@@ -93,18 +95,27 @@ class UserSession(Base):
 
 
 class JobMatch(Base):
-    """One user's relationship with one job: its score for them and how far they've taken it."""
+    """One user's relationship with one job: its score for them and how far they've taken it.
+
+    Rows are made two ways: the worker adds every open job that passes the user's filters (origin "auto"),
+    and the user can save any job by hand (origin "saved"). The worker then scores them with Claude.
+    """
     __tablename__ = "job_matches"
     __table_args__ = (
         UniqueConstraint("user_id", "job_id"),
         CheckConstraint("status IN ('new','scored','approved','skipped','tailored','applied','closed','filtered')",
                         name="status_known"),
+        CheckConstraint("origin IN ('auto','saved')", name="origin_known"),
+        # The worker's question "what needs scoring?" is answered from this index.
+        Index("ix_job_matches_to_score", "user_id", "created_at", postgresql_where=sql_text("score IS NULL")),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    # new = to review, approved = saved, skipped, applied; filtered = an auto match that no longer passes the filters
     status: Mapped[str] = mapped_column(String(20), default="new", server_default="new")
+    origin: Mapped[str] = mapped_column(String(10), default="saved", server_default="saved")
     score: Mapped[int | None] = mapped_column(Integer)
     verdict: Mapped[dict | None] = mapped_column(JSONB)       # screening result
     analysis: Mapped[dict | None] = mapped_column(JSONB)      # full analysis, on demand
@@ -112,6 +123,16 @@ class JobMatch(Base):
     created_at: Mapped[datetime] = _now()
     scored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    # ---- scoring progress (Stage 5)
+    # Fingerprint of the resume text, facts, preferences and model a score was made with. When the user
+    # changes any of them, old scores are marked out of date.
+    scored_with: Mapped[str | None] = mapped_column(String(64))
+    scoring_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # claimed by a worker
+    score_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    score_error: Mapped[str | None] = mapped_column(Text)    # why the last attempt failed, shown to the user
+    analysis_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    analyzed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Profile(Base):
@@ -134,6 +155,9 @@ class Profile(Base):
     facts: Mapped[str] = mapped_column(Text, default="", server_default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now(), nullable=False)
+    # When the worker last matched jobs to these settings. It matches again after the settings change
+    # or new jobs arrive.
+    matched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Resume(Base):

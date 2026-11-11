@@ -62,3 +62,24 @@ def client(db):
 def make_client(db):
     """For tests with several users: each call gives a separate browser with its own cookies."""
     return lambda: TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def no_real_claude(monkeypatch):
+    """No test may ever call the real Claude API (it costs money): creating a real client fails the test."""
+    import jobagent.scorer
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("a test tried to create a real Claude client")
+    monkeypatch.setattr(jobagent.scorer.anthropic, "Anthropic", refuse)
+
+
+@pytest.fixture
+def settings(monkeypatch):
+    """Change settings for one test: settings(scorer_mode="fake", ...). Restored afterwards."""
+    from app.config import get_settings
+
+    def change(**values):
+        for key, value in values.items():
+            monkeypatch.setattr(get_settings(), key, value)
+    return change

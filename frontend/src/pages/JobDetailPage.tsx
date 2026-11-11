@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams } from "react-router";
 
 import { api } from "../api";
 import SaveButton from "../components/SaveButton";
+import ScorePanel from "../components/ScorePanel";
 import { Card, ErrorNote, SOURCE_NAMES, ago } from "../components/ui";
 
 export default function JobDetailPage() {
@@ -31,12 +32,18 @@ export default function JobDetailPage() {
             <div className="flex gap-2">
               <SaveButton jobId={job.data.id} />
               <a href={job.data.url} target="_blank" rel="noopener noreferrer"
-                 className="inline-flex items-center rounded-lg bg-blue-700 px-3.5 py-2 text-sm font-medium text-white hover:bg-blue-800">
+                 className="inline-flex items-center whitespace-nowrap rounded-lg bg-blue-700 px-3.5 py-2 text-sm font-medium text-white hover:bg-blue-800">
                 View posting ↗
               </a>
             </div>
           </div>
-          <hr className="my-5 border-slate-200" />
+        </Card>
+      )}
+      {/* Order: what the job is, then how well it fits you, then the full posting. */}
+      {job.data && <ScorePanel jobId={job.data.id} />}
+      {job.data && (
+        <Card className="p-6">
+          <h2 className="mb-3 font-semibold">The posting</h2>
           <div className="whitespace-pre-line text-sm leading-relaxed text-slate-800">
             {job.data.description || "The board didn't include a description. Use “View posting” to read it on the employer's site."}
           </div>

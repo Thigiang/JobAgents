@@ -18,13 +18,15 @@ from .routes_jobs import router as jobs_router
 from .routes_matches import router as matches_router
 from .routes_profile import router as profile_router
 from .routes_resumes import router as resumes_router
+from .routes_scoring import router as scoring_router
 
 app = FastAPI(
     title="JobAgents API",
-    version="0.4.0",
+    version="0.5.0",
     description="Backend for the JobAgents website. Stage 1: the shared job database. "
                 "Stage 2: accounts, and each user's saved jobs. "
-                "Stage 4: each user's profile (search settings) and resumes.",
+                "Stage 4: each user's profile (search settings) and resumes. "
+                "Stage 5: AI scoring of each user's matches, with spending limits.",
 )
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
@@ -80,6 +82,7 @@ app.include_router(auth_router)
 app.include_router(matches_router)
 app.include_router(profile_router)
 app.include_router(resumes_router)
+app.include_router(scoring_router)
 
 
 @app.get("/", include_in_schema=False)

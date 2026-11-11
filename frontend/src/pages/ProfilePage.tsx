@@ -75,7 +75,7 @@ function SearchSettings({ saved }: { saved: Profile }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="font-semibold">Search settings</h2>
-          <p className="text-sm text-slate-500">Free filters that decide which jobs are yours. Only jobs that pass get scored by AI (next stage).</p>
+          <p className="text-sm text-slate-500">Free filters that decide which jobs are yours. Only jobs that pass get scored by AI.</p>
         </div>
         {isEmpty && <Button variant="secondary" onClick={() => setForm(EXAMPLE)}>Start from an example</Button>}
       </div>

@@ -55,7 +55,17 @@ def current_user(ja_session: str | None = Cookie(default=None), db: Session = De
     session = _session_for(db, ja_session)
     if session is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Please log in.")
-    return db.get(User, session.user_id)
+    user = db.get(User, session.user_id)
+    _mark_seen(db, user)
+    return user
+
+
+def _mark_seen(db: Session, user: User):
+    """Note that the user is active. Hourly at most, so most requests don't write to the database."""
+    t = datetime.now(timezone.utc)
+    if user.last_seen_at is None or t - user.last_seen_at > timedelta(hours=1):
+        user.last_seen_at = t
+        db.commit()
 
 
 def optional_user(ja_session: str | None = Cookie(default=None), db: Session = Depends(get_db)) -> User | None:
@@ -76,7 +86,7 @@ def signup(body: SignupIn, response: Response, db: Session = Depends(get_db)):
     if db.scalar(select(User).where(User.email == body.email)):
         raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists. Try logging in.")
     user = User(email=body.email, password_hash=hash_password(body.password),
-                last_login_at=datetime.now(timezone.utc))
+                last_login_at=datetime.now(timezone.utc), last_seen_at=datetime.now(timezone.utc))
     db.add(user)
     db.flush()  # gives the new user its id
     _start_session(db, user, response)
@@ -102,7 +112,7 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     login_failures.clear(email_key)
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(body.password)
-    user.last_login_at = datetime.now(timezone.utc)
+    user.last_login_at = user.last_seen_at = datetime.now(timezone.utc)
     db.execute(delete(UserSession).where(UserSession.user_id == user.id,
                                          UserSession.expires_at <= datetime.now(timezone.utc)))  # tidy old logins
     _start_session(db, user, response)

@@ -11,8 +11,8 @@ import AccountPage from "./pages/AccountPage";
 import JobDetailPage from "./pages/JobDetailPage";
 import JobsPage from "./pages/JobsPage";
 import LoginPage from "./pages/LoginPage";
+import MatchesPage from "./pages/MatchesPage";
 import ProfilePage from "./pages/ProfilePage";
-import SavedPage from "./pages/SavedPage";
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
@@ -28,7 +28,8 @@ createRoot(document.getElementById("root")!).render(
             <Route path="/" element={<Navigate to="/jobs" replace />} />
             <Route path="/jobs" element={<JobsPage />} />
             <Route path="/jobs/:jobId" element={<JobDetailPage />} />
-            <Route path="/saved" element={<SavedPage />} />
+            <Route path="/matches" element={<MatchesPage />} />
+            <Route path="/saved" element={<Navigate to="/matches" replace />} />  {/* old address */}
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/account" element={<AccountPage />} />
           </Route>

@@ -25,10 +25,53 @@ export type MatchStatus = "new" | "approved" | "skipped" | "applied";
 export type Match = {
   id: number;
   status: MatchStatus;
+  origin: "auto" | "saved";
   score: number | null;
+  recommendation: string | null;
+  summary: string | null;
+  scoring: "waiting" | "scored" | "failed" | "off";
+  score_error: string | null;
+  stale: boolean;
+  test_only: boolean;
+  has_analysis: boolean;
+  analysis_pending: boolean;
   created_at: string;
+  scored_at: string | null;
   applied_at: string | null;
   job: JobSummary;
+};
+
+/** The AI's assessment (see jobagent/scorer.py). Only the parts the website shows are typed. */
+export type Verdict = {
+  overall_score: number;
+  recommendation: string;
+  summary: string;
+  confidence: string;
+  mandatory_requirement_status: string;
+  top_strengths: string[];
+  top_gaps_or_uncertainties: string[];
+  mandatory_issues: { requirement: string; status: string; explanation: string }[];
+  score_breakdown: { category: string; applicable: boolean; points_awarded: number; max_points: number; explanation: string }[];
+  limitations: string[];
+  test_only?: boolean;
+  requirement_comparison?: { jd_requirement: string; importance: string; resume_evidence: string; match_classification: string }[];
+  application_recommendation?: { worth_the_time: string; most_relevant_strengths: string; disqualifying_vs_learnable_gaps: string; what_would_change_assessment: string };
+};
+
+export type MatchDetail = Match & { verdict: Verdict | null; analysis: Verdict | null };
+
+export type ScoringStatus = {
+  mode: "off" | "fake" | "live";
+  spent_usd: number;
+  limit_usd: number;
+  resets_on: string;
+  waiting: number;
+  scored: number;
+  stale: number;
+  has_resume: boolean;
+  has_profile: boolean;
+  matching: boolean;
+  paused: "off" | "no_resume" | "limit" | "site_limit" | null;
 };
 
 export type Profile = {
@@ -128,11 +171,15 @@ export const api = {
   jobs: (filters: JobFilters) => request<JobPage>(`/jobs${query(filters)}`),
   job: (id: string) => request<JobDetail>(`/jobs/${encodeURIComponent(id)}`),
 
-  // my saved jobs
+  // my matches and their AI scores
   matches: () => request<Match[]>("/matches"),
-  saveJob: (job_id: string) => request<Match>("/matches", { method: "POST", body: { job_id } }),
-  setStatus: (id: number, status: MatchStatus) => request<Match>(`/matches/${id}`, { method: "PATCH", body: { status } }),
+  match: (id: number) => request<MatchDetail>(`/matches/${id}`),
+  saveJob: (job_id: string) => request<MatchDetail>("/matches", { method: "POST", body: { job_id } }),
+  setStatus: (id: number, status: MatchStatus) => request<MatchDetail>(`/matches/${id}`, { method: "PATCH", body: { status } }),
   removeMatch: (id: number) => request<void>(`/matches/${id}`, { method: "DELETE" }),
+  rescore: (id: number) => request<MatchDetail>(`/matches/${id}/rescore`, { method: "POST" }),
+  analyze: (id: number) => request<MatchDetail>(`/matches/${id}/analyze`, { method: "POST" }),
+  scoringStatus: () => request<ScoringStatus>("/scoring/status"),
 
   // my profile (search settings)
   profile: () => request<Profile>("/profile"),

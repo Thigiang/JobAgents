@@ -6,7 +6,7 @@ import { useMe, useResetSession } from "../auth";
 import { Button } from "./ui";
 
 const tab = ({ isActive }: { isActive: boolean }) =>
-  `rounded-lg px-3 py-1.5 text-sm font-medium ${isActive ? "bg-blue-50 text-blue-800" : "text-slate-600 hover:text-slate-900"}`;
+  `rounded-lg px-2.5 py-1.5 text-sm font-medium sm:px-3 ${isActive ? "bg-blue-50 text-blue-800" : "text-slate-600 hover:text-slate-900"}`;
 
 export default function Layout() {
   const { data: user } = useMe();
@@ -28,9 +28,9 @@ export default function Layout() {
             JobAgents
           </NavLink>
           {/* On phones the tabs drop to their own row below the logo and "Log out"; on wider screens they sit in between. */}
-          <nav className="order-last flex w-full gap-1 sm:order-none sm:w-auto">
+          <nav className="order-last -mx-2.5 flex w-full gap-0.5 sm:order-none sm:mx-0 sm:w-auto sm:gap-1">
             <NavLink to="/jobs" className={tab}>Jobs</NavLink>
-            <NavLink to="/saved" className={tab}>Saved</NavLink>
+            <NavLink to="/matches" className={tab}>Matches</NavLink>
             <NavLink to="/profile" className={tab}>Profile</NavLink>
             <NavLink to="/account" className={tab}>Account</NavLink>
           </nav>
