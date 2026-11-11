@@ -106,3 +106,21 @@ Drafts (a cover letter, or an answer to a pasted form question) use the same `SC
 about $0.30 each (first live run: $0.29), at most 2 drafting calls and 1 review call, started only with `DRAFTING_ESTIMATE_USD` of
 credit left. Claude writes from the resume and facts only and leaves `[placeholders]` for personal reasons.
 
+
+## Payments (Stripe)
+
+Free accounts get $1 of AI credit a month; Pro is $19/month with $15 of credit. Stripe runs the payment pages
+(Checkout), the subscription and the billing page (customer portal); this server only gets signed webhooks.
+With no Stripe keys in `../.env`, payments are off and the plan page says upgrading isn't available.
+
+To try it in Stripe's test mode (no real money):
+1. Create a Stripe account and switch to **Test mode**.
+2. Products: add "JobAgents Pro", a recurring price of $19/month. Copy its `price_...` id.
+3. Developers > API keys: copy the test secret key `sk_test_...`.
+4. Settings > Billing > Customer portal: turn it on (lets users cancel and change cards).
+5. Install the Stripe CLI and run `stripe listen --forward-to localhost:8000/api/billing/webhook`;
+   it prints the webhook secret `whsec_...`.
+6. Put the three values in `../.env` (see `.env.example`), restart the backend, and upgrade from the Account
+   page with Stripe's test card 4242 4242 4242 4242.
+
+Deleting an account cancels its subscription first; if Stripe can't be reached, the account is not deleted.

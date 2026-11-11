@@ -145,6 +145,7 @@ class MatchDetail(MatchOut):
 
 class ScoringStatus(BaseModel):
     mode: Literal["off", "fake", "live"]
+    plan: Literal["free", "paid"] = "free"
     spent_usd: float              # this month
     limit_usd: float
     resets_on: date
@@ -309,3 +310,21 @@ class ApplyKit(BaseModel):
     tailoring: TailoringOut | None   # the newest finished tailored resume for this job
     applicant: ApplicantOut
     drafts: list[DraftOut]
+
+
+# ---- plans and payments (Stage 8)
+
+class BillingOut(BaseModel):
+    plan: Literal["free", "paid"]
+    status: str | None              # Stripe's subscription status: active, past_due, canceled...
+    renews_at: datetime | None      # end of the current paid period
+    cancel_at_period_end: bool      # cancelled, but Pro until renews_at
+    payments_enabled: bool          # false until the site's Stripe keys are set
+    free_credit_usd: float
+    pro_credit_usd: float
+    pro_price: str
+    can_manage: bool                # has a Stripe customer (so the billing portal can open)
+
+
+class RedirectOut(BaseModel):
+    url: str                        # a Stripe page to send the browser to

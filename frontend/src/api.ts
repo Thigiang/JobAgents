@@ -61,6 +61,7 @@ export type Verdict = {
 export type MatchDetail = Match & { verdict: Verdict | null; analysis: Verdict | null };
 
 export type ScoringStatus = {
+  plan: "free" | "paid";
   mode: "off" | "fake" | "live";
   spent_usd: number;
   limit_usd: number;
@@ -198,6 +199,18 @@ export type ApplyKit = {
   drafts: Draft[];
 };
 
+export type Billing = {
+  plan: "free" | "paid";
+  status: string | null;
+  renews_at: string | null;
+  cancel_at_period_end: boolean;
+  payments_enabled: boolean;
+  free_credit_usd: number;
+  pro_credit_usd: number;
+  pro_price: string;
+  can_manage: boolean;
+};
+
 export type JobFilters = {
   q?: string;
   location?: string;
@@ -311,4 +324,9 @@ export const api = {
   requestDraft: (matchId: number, kind: Draft["kind"], question = "", max_words?: number) =>
     request<Draft>(`/matches/${matchId}/drafts`, { method: "POST", body: { kind, question, max_words } }),
   deleteDraft: (id: number) => request<void>(`/drafts/${id}`, { method: "DELETE" }),
+
+  // plan and payments: checkout and portal return a Stripe page to send the browser to
+  billing: () => request<Billing>("/billing"),
+  checkout: () => request<{ url: string }>("/billing/checkout", { method: "POST" }),
+  billingPortal: () => request<{ url: string }>("/billing/portal", { method: "POST" }),
 };

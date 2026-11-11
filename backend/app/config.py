@@ -42,10 +42,10 @@ class Settings(BaseSettings):
     scorer_mode: Literal["off", "fake", "live"] = "off"
     scoring_model: str = "claude-opus-5-5"   # same as the CLI; a cheaper model only if it scores as well
     scoring_effort: str = "low"
-    # Spending limits in US dollars. A user's limit resets on the 1st of each month. Placeholders until
-    # the free tier and prices are decided (Stage 8).
-    monthly_budget_free_usd: float = 2.00
-    monthly_budget_paid_usd: float = 20.00
+    # AI credit in US dollars per calendar month (resets on the 1st). Decided in Stage 8: free accounts get
+    # $1 a month; Pro ($19/month) includes $15 a month.
+    monthly_budget_free_usd: float = 1.00
+    monthly_budget_paid_usd: float = 15.00
     # Protects the site owner: all scoring stops for the day once the whole site has spent this much.
     site_daily_budget_usd: float = 10.00
     # Assumed cost of the next call when checking limits (a screen is ~$0.04, plus ~$0.06 the first time
@@ -83,6 +83,14 @@ class Settings(BaseSettings):
     render_image: str = "jobagents-render:1"
     render_timeout_seconds: int = 90
     fake_render_chars_per_page: int = 6000
+
+    # ---- payments (Stage 8), with Stripe. Empty keys = payments switched off (the plan page says so).
+    # Use test-mode keys (sk_test_..., whsec_...) until launch. They belong in .env, never in the code.
+    stripe_secret_key: str = ""
+    stripe_webhook_secret: str = ""      # checks that webhook calls really come from Stripe
+    stripe_price_id: str = ""            # the Pro price (price_...), $19/month, made in the Stripe dashboard
+    pro_price_label: str = "$19/month"   # shown on the plan page; must match the Stripe price
+    public_url: str = "http://localhost:5173"   # where Stripe sends people back after checkout
 
 
 @lru_cache

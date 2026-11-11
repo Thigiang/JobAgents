@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 
 import { api, ApiError } from "../api";
 import { useMe, useResetSession } from "../auth";
+import PlanSection from "../components/PlanSection";
 import { Button, Card, ErrorNote, TextField } from "../components/ui";
 
 const message = (e: unknown) => (e instanceof ApiError ? e.message : "Can't reach the server. Is it running?");
@@ -15,10 +16,11 @@ export default function AccountPage() {
       <div>
         <h1 className="text-2xl font-semibold">Account</h1>
         <p className="text-sm text-slate-500">
-          {user?.email} · {user?.plan === "paid" ? "Paid plan" : "Free plan"} · member since{" "}
+          {user?.email} · {user?.plan === "paid" ? "Pro plan" : "Free plan"} · member since{" "}
           {user && new Date(user.created_at).toLocaleDateString(undefined, { month: "long", year: "numeric" })}
         </p>
       </div>
+      <PlanSection />
       <ChangePassword />
       <DeleteAccount />
     </div>
@@ -85,7 +87,8 @@ function DeleteAccount() {
     <Card className="border-red-200 p-6">
       <h2 className="font-semibold text-red-800">Delete account</h2>
       <p className="mb-4 text-sm text-slate-600">
-        Permanently deletes your account, saved jobs and resumes. This can't be undone.
+        Permanently deletes your account, saved jobs and resumes. A Pro subscription is cancelled first, so you
+        aren't charged again. This can't be undone.
       </p>
       <form onSubmit={submit} className="space-y-4">
         <TextField label="Password" type="password" autoComplete="current-password" required

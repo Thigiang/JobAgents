@@ -10,10 +10,12 @@ How a login works:
 """
 from datetime import datetime, timedelta, timezone
 
+import stripe
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from . import billing
 from .config import get_settings
 from .db import get_db
 from .models import User, UserSession
@@ -150,6 +152,14 @@ def delete_account(body: PasswordConfirmIn, response: Response, user: User = Dep
                    db: Session = Depends(get_db), store: FileStore = Depends(get_store)):
     if not verify_password(body.password, user.password_hash):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Password is incorrect.")
+    # A Pro subscription is cancelled first, so nobody is charged for an account that no longer exists.
+    # If Stripe can't be reached, nothing is deleted: better to ask the user to try again.
+    if user.plan == "paid" or user.subscription_status in billing.PAID_STATUSES:
+        try:
+            billing.cancel_now(user)
+        except (billing.BillingOff, stripe.StripeError):
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, "We couldn't cancel your Pro subscription just now, so "
+                                "your account wasn't deleted. Please try again in a few minutes.") from None
     # The database removes the user's sessions, profile, saved jobs and resume records with them
     # (ondelete=CASCADE). Cost records stay, without the user, for the site's own accounting (ondelete=SET NULL).
     user_id = user.id

@@ -81,6 +81,16 @@ class User(Base):
     # Last time they used the site (updated at most hourly). Scoring runs only for recent users.
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    # ---- Pro subscription (Stage 8). Stripe keeps the card and the billing; we keep only these references,
+    # updated from Stripe's signed webhooks. `plan` above is "paid" while the subscription is in good standing.
+    stripe_customer_id: Mapped[str | None] = mapped_column(String(100), unique=True)
+    stripe_subscription_id: Mapped[str | None] = mapped_column(String(100), unique=True)
+    subscription_status: Mapped[str | None] = mapped_column(String(30))   # active, past_due, canceled...
+    plan_renews_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # end of the paid period
+    cancel_at_period_end: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # When the newest Stripe event we applied was created: older events arriving late are ignored.
+    subscription_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
 
 class UserSession(Base):
     """One login on one browser. The browser holds a random token in a cookie; only a hash of it is stored
@@ -276,3 +286,12 @@ class ApplicationDraft(Base):
     report: Mapped[dict | None] = mapped_column(JSONB)        # claims, placeholders, checks, review
     cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(10, 5))
     test_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+
+class StripeEvent(Base):
+    """Stripe webhook events already handled. Stripe may send an event more than once; each is applied once."""
+    __tablename__ = "stripe_events"
+
+    id: Mapped[str] = mapped_column(String(100), primary_key=True)   # Stripe's event id, evt_...
+    type: Mapped[str] = mapped_column(String(100))
+    received_at: Mapped[datetime] = _now()
