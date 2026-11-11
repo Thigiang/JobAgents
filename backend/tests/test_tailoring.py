@@ -106,6 +106,12 @@ def test_jake_style_latex():
     assert "Sam Sample" in view and "\\" not in view and "leftmargin" not in view
 
 
+def test_abbreviations_keep_a_normal_space():
+    from jobagent.resume_tex import plain_to_latex
+    assert plain_to_latex("M.S. Statistics, normal vs. abnormal, e.g. SQL. Next") == \
+        "M.S.\\ Statistics, normal vs.\\ abnormal, e.g.\\ SQL. Next"
+
+
 def test_plain_itemize_latex():
     units = parse(TEX.decode())
     assert [u.kind for u in units] == ["bullet"] * 8 and units[0].text.endswith("number 0.")

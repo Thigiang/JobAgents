@@ -77,7 +77,13 @@ def plain_to_latex(text: str) -> str:
     t = t.replace("\\", "").replace("{", "").replace("}", "")
     for ch in "&%$#_":
         t = t.replace(ch, "\\" + ch)
-    return t.replace("—", "---").replace("–", "--").replace("~", "\\textasciitilde{}")
+    t = t.replace("—", "---").replace("–", "--").replace("~", "\\textasciitilde{}")
+    # After an abbreviation's period LaTeX would leave a wider, end-of-sentence space; "\ " keeps a normal one.
+    return _ABBREVIATION_RE.sub(lambda m: m.group(1) + "\\ ", t)
+
+
+_ABBREVIATION_RE = re.compile(r"\b((?:[A-Za-z]\.){2,}|vs\.|etc\.|approx\.|Dr\.|Jr\.|Sr\.|Inc\.|Co\.|No\.)"
+                              r" (?=[a-z0-9A-Z(])")
 
 
 def _one_line(tex: str) -> str:
