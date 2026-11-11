@@ -18,6 +18,7 @@ export default function JobsPage() {
     source: params.get("source") ?? "",
     max_age_days: Number(params.get("days")) || 21,
     include_closed: params.get("closed") === "1",
+    fits_profile: params.get("fits") === "1",
     limit: PAGE_SIZE,
     offset: Number(params.get("offset")) || 0,
   };
@@ -83,6 +84,11 @@ export default function JobsPage() {
             <input type="checkbox" checked={filters.include_closed} className="h-4 w-4 accent-blue-700"
                    onChange={(e) => update({ closed: e.target.checked ? "1" : "" })} />
             Include closed postings
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={filters.fits_profile} className="h-4 w-4 accent-blue-700"
+                   onChange={(e) => update({ fits: e.target.checked ? "1" : "" })} />
+            Only jobs that fit my <Link to="/profile" className="text-blue-700 hover:underline">profile</Link>
           </label>
         </div>
       </Card>

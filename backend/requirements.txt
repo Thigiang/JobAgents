@@ -8,6 +8,8 @@ pydantic-settings>=2.6,<3
 certifi                # used by the shared engine (jobagent/sources.py)
 argon2-cffi>=23.1,<26   # password hashing (Argon2id, the current recommended algorithm)
 email-validator>=2.2,<3 # checks that sign-up emails are well formed
+python-multipart>=0.0.18 # receives file uploads (resumes)
+python-docx>=1.1,<2     # reads the text of Word resumes
 
 # Tests
 pytest>=8,<9

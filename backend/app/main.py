@@ -4,7 +4,6 @@
 
 then open http://127.0.0.1:8000/docs to see and try every endpoint.
 """
-from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -17,12 +16,15 @@ from .config import get_settings
 from .db import get_db
 from .routes_jobs import router as jobs_router
 from .routes_matches import router as matches_router
+from .routes_profile import router as profile_router
+from .routes_resumes import router as resumes_router
 
 app = FastAPI(
     title="JobAgents API",
-    version="0.2.0",
+    version="0.4.0",
     description="Backend for the JobAgents website. Stage 1: the shared job database. "
-                "Stage 2: accounts, and each user's saved jobs.",
+                "Stage 2: accounts, and each user's saved jobs. "
+                "Stage 4: each user's profile (search settings) and resumes.",
 )
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
@@ -44,6 +46,17 @@ async def block_cross_site_writes(request: Request, call_next):
 
 
 @app.middleware("http")
+async def limit_upload_size(request: Request, call_next):
+    """Refuse oversized uploads before reading them, so nobody can fill the disk with one huge request.
+    (The real website will also cap request sizes at its front door, Stage 9.)"""
+    limit = get_settings().max_resume_bytes + 64 * 1024  # the file plus room for the form around it
+    length = request.headers.get("content-length")
+    if request.method in UNSAFE_METHODS and length and length.isdigit() and int(length) > limit:
+        return JSONResponse({"detail": "This file is too large. Resumes can be up to 2 MB."}, status_code=413)
+    return await call_next(request)
+
+
+@app.middleware("http")
 async def security_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"   # browsers must not guess file types
@@ -58,13 +71,15 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().allowed_origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Content-Type"],
 )
 
 app.include_router(jobs_router)
 app.include_router(auth_router)
 app.include_router(matches_router)
+app.include_router(profile_router)
+app.include_router(resumes_router)
 
 
 @app.get("/", include_in_schema=False)

@@ -31,6 +31,7 @@ export default function Layout() {
           <nav className="order-last flex w-full gap-1 sm:order-none sm:w-auto">
             <NavLink to="/jobs" className={tab}>Jobs</NavLink>
             <NavLink to="/saved" className={tab}>Saved</NavLink>
+            <NavLink to="/profile" className={tab}>Profile</NavLink>
             <NavLink to="/account" className={tab}>Account</NavLink>
           </nav>
           <div className="ml-auto flex items-center gap-3">

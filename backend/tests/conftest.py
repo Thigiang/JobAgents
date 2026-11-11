@@ -2,12 +2,17 @@
 The tables are built with the real migrations, which also checks that the migrations work."""
 import os
 import re
+import shutil
+import tempfile
 from pathlib import Path
 
 from dotenv_reader import read_env  # small helper below
 
 ENV = read_env(Path(__file__).resolve().parents[2] / ".env")
 # Same server and login as the app, different database name.
+# Uploaded files go to a throwaway folder, never the real storage folder.
+STORAGE_DIR = Path(tempfile.mkdtemp(prefix="jobagents-test-storage-"))
+os.environ["STORAGE_DIR"] = str(STORAGE_DIR)
 os.environ["DATABASE_URL"] = re.sub(r"/[^/]+$", "/jobagents_test", os.environ.get("DATABASE_URL", ENV["DATABASE_URL"]))
 
 import pytest  # noqa: E402
@@ -20,6 +25,8 @@ from app.db import SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 
 assert engine.url.database == "jobagents_test", "tests must never run against the real database"
+from app.storage import get_store  # noqa: E402
+assert get_store().root == STORAGE_DIR.resolve(), "tests must never touch real uploaded files"
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -33,7 +40,9 @@ def migrated():
 @pytest.fixture
 def db():
     with engine.begin() as conn:  # empty every table before each test
-        conn.execute(text("TRUNCATE api_calls, resumes, job_matches, sessions, users, jobs, boards RESTART IDENTITY CASCADE"))
+        conn.execute(text("TRUNCATE api_calls, resumes, profiles, job_matches, sessions, users, jobs, boards "
+                          "RESTART IDENTITY CASCADE"))
+    shutil.rmtree(STORAGE_DIR, ignore_errors=True)  # ...and every uploaded file
     with SessionLocal() as session:
         yield session
 

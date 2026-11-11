@@ -31,12 +31,39 @@ export type Match = {
   job: JobSummary;
 };
 
+export type Profile = {
+  title_include: string[];
+  title_exclude: string[];
+  locations: string[];
+  location_exclude: string[];
+  us_only: boolean;
+  max_years_required: number | null;
+  exclude_phd_required: boolean;
+  preferences: string;
+  facts: string;
+  updated_at?: string | null;
+};
+
+export type FilterPreview = { open_jobs: number; matching: number; blocked: number; examples: JobSummary[] };
+
+export type Resume = {
+  id: number;
+  filename: string;
+  format: "docx" | "latex";
+  size_bytes: number;
+  is_active: boolean;
+  uploaded_at: string;
+};
+
+export type ResumeDetail = Resume & { text: string };
+
 export type JobFilters = {
   q?: string;
   location?: string;
   source?: string;
   max_age_days?: number;
   include_closed?: boolean;
+  fits_profile?: boolean;
   limit?: number;
   offset?: number;
 };
@@ -49,10 +76,12 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
+  // A file upload (FormData) is sent as is; the browser sets its own Content-Type. Anything else goes as JSON.
+  const isForm = options.body instanceof FormData;
   const response = await fetch(`/api${path}`, {
     method: options.method ?? "GET",
-    headers: options.body !== undefined ? { "Content-Type": "application/json" } : undefined,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    headers: options.body !== undefined && !isForm ? { "Content-Type": "application/json" } : undefined,
+    body: isForm ? (options.body as FormData) : options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
   if (response.status === 204) return undefined as T;
   const data = await response.json().catch(() => ({}));
@@ -104,4 +133,22 @@ export const api = {
   saveJob: (job_id: string) => request<Match>("/matches", { method: "POST", body: { job_id } }),
   setStatus: (id: number, status: MatchStatus) => request<Match>(`/matches/${id}`, { method: "PATCH", body: { status } }),
   removeMatch: (id: number) => request<void>(`/matches/${id}`, { method: "DELETE" }),
+
+  // my profile (search settings)
+  profile: () => request<Profile>("/profile"),
+  saveProfile: (profile: Profile) => request<Profile>("/profile", { method: "PUT", body: profile }),
+  previewProfile: (profile: Profile) => request<FilterPreview>("/profile/preview", { method: "POST", body: profile }),
+
+  // my resumes
+  resumes: () => request<Resume[]>("/resumes"),
+  resume: (id: number) => request<ResumeDetail>(`/resumes/${id}`),
+  uploadResume: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<ResumeDetail>("/resumes", { method: "POST", body: form });
+  },
+  activateResume: (id: number) => request<Resume>(`/resumes/${id}/activate`, { method: "POST" }),
+  deleteResume: (id: number) => request<void>(`/resumes/${id}`, { method: "DELETE" }),
+  /** A plain link: the browser downloads the file itself, sending the login cookie. */
+  resumeFileUrl: (id: number) => `/api/resumes/${id}/file`,
 };

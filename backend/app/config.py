@@ -1,5 +1,6 @@
 """Settings, read from the project's .env file (and environment variables, which win)."""
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -25,6 +26,14 @@ class Settings(BaseSettings):
     # Failed logins allowed per email (and, separately, per network address) in 15 minutes.
     login_attempts_per_email: int = 5
     login_attempts_per_ip: int = 20
+
+    # ---- resumes (Stage 4)
+    # Uploaded files are kept here, one private folder per user. Never inside a folder the web server
+    # shows directly: files are only reachable through the logged-in API. At launch this moves to
+    # cloud file storage (Stage 9).
+    storage_dir: Path = PROJECT_ROOT / "storage"
+    max_resume_bytes: int = 2 * 1024 * 1024   # 2 MB; real resumes are far smaller
+    max_resumes_per_user: int = 5
 
 
 @lru_cache

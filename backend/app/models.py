@@ -11,6 +11,7 @@ from decimal import Decimal
 
 from sqlalchemy import (Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, Numeric, String,
                         Text, UniqueConstraint, func)
+from sqlalchemy import text as sql_text  # SQL snippets; "text" is also a column name below
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -113,17 +114,46 @@ class JobMatch(Base):
     applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class Profile(Base):
+    """A user's search settings: which jobs they want, and what the scorer should know about them.
+    One row per user, created the first time they save the profile page."""
+    __tablename__ = "profiles"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    # The same free filters as the command-line tool's config.toml [search] section. Lists of lowercase phrases.
+    title_include: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    title_exclude: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    locations: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    location_exclude: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default="[]")
+    us_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")  # adds a list of other countries
+    max_years_required: Mapped[int | None] = mapped_column(Integer)
+    exclude_phd_required: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Free text for the scorer: target roles, seniority, location needs (like [profile] preferences in the CLI).
+    preferences: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # Confirmed facts not on the resume (like verified_supplemental_facts.md in the CLI).
+    facts: Mapped[str] = mapped_column(Text, default="", server_default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
+                                                 onupdate=func.now(), nullable=False)
+
+
 class Resume(Base):
-    """An uploaded resume file. The file itself lives in file storage (Stage 4); this row points to it."""
+    """An uploaded resume. The file itself lives in file storage (app/storage.py); this row points to it
+    and keeps the text read from it, which is what scoring and tailoring read."""
     __tablename__ = "resumes"
-    __table_args__ = (CheckConstraint("format IN ('docx','latex')", name="format_known"),)
+    __table_args__ = (
+        CheckConstraint("format IN ('docx','latex')", name="format_known"),
+        # At most one active resume per user, guaranteed by the database itself.
+        Index("uq_resumes_one_active", "user_id", unique=True, postgresql_where=sql_text("is_active")),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    filename: Mapped[str] = mapped_column(String(300))
+    filename: Mapped[str] = mapped_column(String(300))      # the name it had on the user's computer
     format: Mapped[str] = mapped_column(String(10))
-    storage_key: Mapped[str] = mapped_column(String(500))    # where the file is stored
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    storage_key: Mapped[str] = mapped_column(String(500))   # where the file is stored (a random name)
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    text: Mapped[str] = mapped_column(Text, default="", server_default="")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")  # the one used for scoring
     uploaded_at: Mapped[datetime] = _now()
 
 

@@ -20,6 +20,7 @@ from .models import User, UserSession
 from .ratelimit import login_failures
 from .schemas import LoginIn, PasswordChangeIn, PasswordConfirmIn, SignupIn, UserOut
 from .security import hash_password, needs_rehash, new_token, token_hash, verify_password
+from .storage import FileStore, get_store
 
 router = APIRouter(prefix="/api/auth", tags=["accounts"])
 
@@ -55,6 +56,12 @@ def current_user(ja_session: str | None = Cookie(default=None), db: Session = De
     if session is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Please log in.")
     return db.get(User, session.user_id)
+
+
+def optional_user(ja_session: str | None = Cookie(default=None), db: Session = Depends(get_db)) -> User | None:
+    """Like current_user, for public endpoints with extra options when logged in: None instead of a 401."""
+    session = _session_for(db, ja_session)
+    return db.get(User, session.user_id) if session else None
 
 
 def _client_ip(request: Request) -> str:
@@ -130,11 +137,13 @@ def change_password(body: PasswordChangeIn, response: Response, user: User = Dep
 
 @router.delete("/me", status_code=204, summary="Delete my account and all my data")
 def delete_account(body: PasswordConfirmIn, response: Response, user: User = Depends(current_user),
-                   db: Session = Depends(get_db)):
+                   db: Session = Depends(get_db), store: FileStore = Depends(get_store)):
     if not verify_password(body.password, user.password_hash):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Password is incorrect.")
-    # The database removes the user's sessions, saved jobs and resumes with them (ondelete=CASCADE).
-    # Cost records stay, without the user, for the site's own accounting (ondelete=SET NULL).
+    # The database removes the user's sessions, profile, saved jobs and resume records with them
+    # (ondelete=CASCADE). Cost records stay, without the user, for the site's own accounting (ondelete=SET NULL).
+    user_id = user.id
     db.delete(user)
     db.commit()
+    store.delete_user(user_id)  # the uploaded files themselves
     _end_cookie(response)

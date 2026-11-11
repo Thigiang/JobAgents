@@ -2,9 +2,9 @@
 write the documentation page at /docs. They are deliberately separate from the tables in models.py,
 so the API only ever shows the fields chosen here."""
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
 
 from .security import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 
@@ -122,3 +122,54 @@ class MatchOut(BaseModel):
     created_at: datetime
     applied_at: datetime | None
     job: JobSummary
+
+
+# ---------------------------------------------------------------- profile and resumes (Stage 4)
+
+# One search phrase: trimmed, lowercase, 1-80 characters.
+Phrase = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=80)]
+PhraseList = Annotated[list[Phrase], Field(max_length=150)]
+
+
+class ProfileIn(BaseModel):
+    """Search settings. The lists work like the command-line tool's config.toml [search] section."""
+    title_include: PhraseList = Field(default_factory=list, description="Keep a job if its title contains ANY of these")
+    title_exclude: PhraseList = Field(default_factory=list, description="...and NONE of these (whole words)")
+    locations: PhraseList = Field(default_factory=list, description="Location must contain ANY of these; empty = anywhere")
+    location_exclude: PhraseList = Field(default_factory=list, description="...and NONE of these (whole words)")
+    us_only: bool = Field(False, description="Also leave out locations in other countries")
+    max_years_required: int | None = Field(None, ge=0, le=30, description="Skip jobs asking for more years than this")
+    exclude_phd_required: bool = Field(False, description="Skip jobs that require a PhD")
+    preferences: str = Field("", max_length=4000, description="Free text for the scorer: target roles, seniority, location needs")
+    facts: str = Field("", max_length=8000, description="Confirmed facts that aren't on the resume")
+
+    @field_validator("title_include", "title_exclude", "locations", "location_exclude")
+    @classmethod
+    def _unique(cls, phrases: list[str]) -> list[str]:
+        return list(dict.fromkeys(phrases))  # drop repeats, keep the order
+
+
+class ProfileOut(ProfileIn):
+    updated_at: datetime | None = None
+
+
+class FilterPreview(BaseModel):
+    open_jobs: int        # open postings within the site's cutoff
+    matching: int         # of those, how many pass every filter
+    blocked: int          # passed title and location, but the posting asks for too many years or a PhD
+    examples: list[JobSummary]
+
+
+class ResumeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    filename: str
+    format: str
+    size_bytes: int
+    is_active: bool
+    uploaded_at: datetime
+
+
+class ResumeDetail(ResumeOut):
+    text: str             # what the AI will read
