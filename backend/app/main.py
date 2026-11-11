@@ -4,20 +4,67 @@
 
 then open http://127.0.0.1:8000/docs to see and try every endpoint.
 """
-from fastapi import Depends, FastAPI
-from fastapi.responses import RedirectResponse
+from urllib.parse import urlsplit
+
+from fastapi import Depends, FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from .auth import router as auth_router
+from .config import get_settings
 from .db import get_db
 from .routes_jobs import router as jobs_router
+from .routes_matches import router as matches_router
 
 app = FastAPI(
     title="JobAgents API",
-    version="0.1.0",
-    description="Backend for the JobAgents website. Stage 1: the shared job database (read-only, no accounts yet).",
+    version="0.2.0",
+    description="Backend for the JobAgents website. Stage 1: the shared job database. "
+                "Stage 2: accounts, and each user's saved jobs.",
 )
+
+UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+@app.middleware("http")
+async def block_cross_site_writes(request: Request, call_next):
+    """CSRF protection. A malicious website could try to make a logged-in visitor's browser send a request
+    here (say, "delete my account"); the browser would attach the login cookie. Browsers label every request
+    with the page it came from (the Origin header), so requests that change something are refused unless
+    they come from this site or the website's own pages (allowed_origins).
+    Requests without an Origin header come from programs, not browser pages, and carry no cookie by accident."""
+    origin = request.headers.get("origin")
+    if request.method in UNSAFE_METHODS and origin:
+        own = f"{request.url.scheme}://{request.url.netloc}"
+        if origin != own and origin not in get_settings().allowed_origins:
+            return JSONResponse({"detail": "Request blocked: it came from another website."}, status_code=403)
+    return await call_next(request)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"   # browsers must not guess file types
+    response.headers["X-Frame-Options"] = "DENY"             # other sites can't show our pages inside theirs
+    response.headers["Referrer-Policy"] = "same-origin"      # don't leak our URLs to other sites
+    return response
+
+
+# CORS: lets the React app (a different address while developing) read the API's answers, with cookies.
+# Added last so it runs first, before the checks above.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=get_settings().allowed_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_headers=["Content-Type"],
+)
+
 app.include_router(jobs_router)
+app.include_router(auth_router)
+app.include_router(matches_router)
 
 
 @app.get("/", include_in_schema=False)

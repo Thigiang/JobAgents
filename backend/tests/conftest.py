@@ -33,11 +33,23 @@ def migrated():
 @pytest.fixture
 def db():
     with engine.begin() as conn:  # empty every table before each test
-        conn.execute(text("TRUNCATE api_calls, resumes, job_matches, users, jobs, boards RESTART IDENTITY CASCADE"))
+        conn.execute(text("TRUNCATE api_calls, resumes, job_matches, sessions, users, jobs, boards RESTART IDENTITY CASCADE"))
     with SessionLocal() as session:
         yield session
+
+
+@pytest.fixture(autouse=True)
+def no_failed_logins():
+    from app.ratelimit import login_failures
+    login_failures._failures.clear()  # each test starts with no failed logins
 
 
 @pytest.fixture
 def client(db):
     return TestClient(app)
+
+
+@pytest.fixture
+def make_client(db):
+    """For tests with several users: each call gives a separate browser with its own cookies."""
+    return lambda: TestClient(app)

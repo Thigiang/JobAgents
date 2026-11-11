@@ -67,12 +67,28 @@ class Job(Base):
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (CheckConstraint("email = lower(email)", name="email_lowercase"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(320), unique=True)  # stored lowercase
-    password_hash: Mapped[str | None] = mapped_column(String(300))  # set up in Stage 2; never the password itself
+    # Argon2id hash of the password, never the password itself. Even with the database, a hash can't be
+    # turned back into the password; it can only be checked against a guess, slowly on purpose.
+    password_hash: Mapped[str | None] = mapped_column(String(300))
     plan: Mapped[str] = mapped_column(String(20), default="free", server_default="free")  # free | paid
     created_at: Mapped[datetime] = _now()
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UserSession(Base):
+    """One login on one browser. The browser holds a random token in a cookie; only a hash of it is stored
+    here, so a leaked database can't be used to log in. Logging out deletes the row."""
+    __tablename__ = "sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)  # SHA-256 of the cookie's token
+    created_at: Mapped[datetime] = _now()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class JobMatch(Base):

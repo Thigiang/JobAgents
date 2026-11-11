@@ -14,6 +14,18 @@ class Settings(BaseSettings):
     # postings stay open). 21 for now; to be chosen from that data later.
     job_max_age_days: int = 21
 
+    # ---- accounts and security (Stage 2)
+    # Web pages allowed to call this API from a browser with the user's login cookie. The React app
+    # runs on port 5173 while developing (Stage 3). Anything else is refused.
+    allowed_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    session_days: int = 30            # a login lasts this long, then the user signs in again
+    # Send the login cookie only over HTTPS. Must be true on the real website; false on the laptop,
+    # where the site runs on plain http://localhost.
+    cookie_secure: bool = False
+    # Failed logins allowed per email (and, separately, per network address) in 15 minutes.
+    login_attempts_per_email: int = 5
+    login_attempts_per_ip: int = 20
+
 
 @lru_cache
 def get_settings() -> Settings:

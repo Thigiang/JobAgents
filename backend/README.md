@@ -3,7 +3,8 @@
 The website's server. It stores boards, jobs, users and resumes in PostgreSQL, and runs the job engine
 (`../jobagent/`, the same code the command-line tool uses).
 
-Stage 1 (done): the shared job database and a read-only API. Accounts come in Stage 2.
+Stage 1 (done): the shared job database and a read-only API.
+Stage 2 (done): accounts (sign up, log in, log out, change password, delete account) and each user's saved jobs.
 
 ## First-time setup
 From the project folder, start the database (Docker Desktop must be open):
@@ -31,13 +32,17 @@ python3 -m venv .venv
 | File | Purpose |
 |---|---|
 | `app/__init__.py` | Lets the backend import the shared engine in `../jobagent` |
-| `app/config.py` | Settings from `../.env` (database address, 21-day job cutoff) |
+| `app/config.py` | Settings from `../.env` (database address, 21-day cutoff, allowed websites, login rules) |
 | `app/db.py` | Database connection and per-request sessions |
 | `app/models.py` | The tables: boards, jobs, users, job_matches, resumes, api_calls |
 | `app/fetching.py` | The shared fetch: saves every posting, marks missing ones closed |
 | `app/cli.py` | `seed-boards` and `fetch` commands |
 | `app/schemas.py` | The shape of each API response |
 | `app/routes_jobs.py` | `/api/jobs`, `/api/jobs/{id}`, `/api/boards`, `/api/stats` |
-| `app/main.py` | Creates the app; `/api/health`; `/` goes to the docs page |
+| `app/security.py` | Password hashing (Argon2id) and login tokens |
+| `app/ratelimit.py` | Blocks repeated failed logins |
+| `app/auth.py` | `/api/auth/*`: sign up, log in, log out, me, change password, delete account; `current_user` |
+| `app/routes_matches.py` | `/api/matches`: a user's own saved jobs |
+| `app/main.py` | Creates the app; CSRF, CORS and security headers; `/api/health`; `/` goes to the docs page |
 | `migrations/` | Alembic migrations (database version history) |
 | `tests/` | Tests for the fetch and the API |

@@ -2,8 +2,11 @@
 write the documentation page at /docs. They are deliberately separate from the tables in models.py,
 so the API only ever shows the fields chosen here."""
 from datetime import date, datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+from .security import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 
 
 class JobSummary(BaseModel):
@@ -56,3 +59,66 @@ class Stats(BaseModel):
     jobs_recent_open: int       # open and posted within job_max_age_days
     job_max_age_days: int
     last_fetch: datetime | None
+
+
+# ---------------------------------------------------------------- accounts (Stage 2)
+
+Password = Field(min_length=MIN_PASSWORD_LENGTH, max_length=MAX_PASSWORD_LENGTH)
+
+
+class _EmailIn(BaseModel):
+    email: EmailStr
+
+    @field_validator("email")
+    @classmethod
+    def lowercase(cls, v: str) -> str:
+        return v.strip().lower()
+
+
+class SignupIn(_EmailIn):
+    password: str = Password
+
+
+class LoginIn(_EmailIn):
+    password: str = Field(max_length=MAX_PASSWORD_LENGTH)  # no minimum: old passwords must still be checkable
+
+
+class PasswordChangeIn(BaseModel):
+    current_password: str = Field(max_length=MAX_PASSWORD_LENGTH)
+    new_password: str = Password
+
+
+class PasswordConfirmIn(BaseModel):
+    password: str = Field(max_length=MAX_PASSWORD_LENGTH)
+
+
+class UserOut(BaseModel):
+    """What the API ever shows about a user. Never the password hash."""
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    email: str
+    plan: str
+    created_at: datetime
+
+
+# ---------------------------------------------------------------- a user's saved jobs (Stage 2)
+
+UserStatus = Literal["new", "approved", "skipped", "applied"]  # the statuses a user may set by hand
+
+
+class MatchCreate(BaseModel):
+    job_id: str
+
+
+class MatchUpdate(BaseModel):
+    status: UserStatus
+
+
+class MatchOut(BaseModel):
+    id: int
+    status: str
+    score: int | None
+    created_at: datetime
+    applied_at: datetime | None
+    job: JobSummary
