@@ -20,3 +20,7 @@ verified_supplemental_facts.md
 __pycache__/
 *.pyc
 .DS_Store
+
+# Website
+node_modules/
+frontend/dist/
