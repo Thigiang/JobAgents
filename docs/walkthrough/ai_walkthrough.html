@@ -56,6 +56,7 @@
     <li>Stage 4: Profile and resume upload <span class="muted">(completed November 11, 2026)</span></li>
     <li>Stage 5: AI scoring for every user <span class="muted">(completed November 11, 2026)</span></li>
     <li>Stage 6: Tailored resumes and PDFs <span class="muted">(completed November 11, 2026)</span></li>
+    <li>Stage 7: The apply kit <span class="muted">(completed November 11, 2026)</span></li>
   </ol>
   <h3>How each stage works</h3>
   <ol>
@@ -1070,6 +1071,94 @@ inside:    pdflatex -no-shell-escape                  can't run commands
   <h3>Next: Stage 7, the apply kit</h3>
   <p>Everything needed to apply to one job in one place: the tailored resume, answers to common application questions drafted from
   your facts, and the employer's link. You always submit the application yourself.</p>
+</section>
+
+<!-- ============================================================ STAGE 7 -->
+<section class="stage" id="stage-7">
+  <h2>Stage 7: The apply kit</h2>
+
+  <div class="box">
+    <p><b>Goal:</b> put everything needed to apply to one job on one page, the website's version of the CLI's <code>apply</code>,
+    while you always submit the application yourself.</p>
+    <p><b>Result:</b> an <b>Apply kit</b> page for each saved job, application details saved once on the Profile page, and optional
+    AI-drafted cover letters and answers that are fact-checked and reviewed. 135 tests (12 new). Tested in the browser with free test drafts.
+    <b>No money was spent.</b> Commit <code>e5ef714</code>.</p>
+  </div>
+
+  <h3>1. What the kit holds, in order</h3>
+  <div class="flow">
+    <span class="step">1. Open the<br>employer's form</span><span class="arrow">→</span>
+    <span class="step">2. Attach the<br>resume</span><span class="arrow">→</span>
+    <span class="step">3. Paste your<br>details</span><span class="arrow">→</span>
+    <span class="step">4. Written answers<br>(optional, AI)</span><span class="arrow">→</span>
+    <span class="step">5. Submit there,<br>then "I've applied"</span>
+  </div>
+  <ul>
+    <li><b>The form link</b> goes straight to the form: Lever and Ashby keep it on a sub-page of the posting (the CLI's own <code>application_url</code>).
+      Only web addresses starting with http(s) become links, so a strange link in a posting can't run code on the page.</li>
+    <li><b>The resume:</b> the newest tailored version for this job, in your format and as PDF; if there is none, your current resume and a link to tailor it.</li>
+    <li><b>Your details and standard answers</b> (work authorization, sponsorship, start date, relocation, or your own questions), each with a <b>Copy</b> button.</li>
+    <li><b>"I've applied"</b> moves the job to your Applied list (with Undo).</li>
+  </ul>
+
+  <h3>2. Decisions made in this stage</h3>
+  <table>
+    <tr><th style="width:30%">Decision</th><th>Why</th></tr>
+    <tr><td><b>Include AI drafts</b> (your choice)</td><td>On request only, about $0.25 each, built like tailoring so they stay truthful.</td></tr>
+    <tr><td><b>Copy buttons, not form filling</b></td><td>A website can't type into another site's form (browsers forbid it, for good reason). The CLI's automatic filling
+      needs a browser extension, planned for later. Nothing is ever sent to an employer by this site.</td></tr>
+    <tr><td><b>Details saved once, separately</b></td><td>New table <code>applicant_details</code>: the email for applications may differ from your login.
+      Deleted with your account.</td></tr>
+    <tr><td><b>Placeholders for what only you know</b></td><td>Claude can't know why a company matters to you. Instead of inventing a reason, it leaves a
+      highlighted <code>[one sentence on why…]</code> for you to fill in.</td></tr>
+  </table>
+
+  <h3>3. How a draft stays truthful (app/drafting.py)</h3>
+<pre>1. Claude drafts      from your resume + facts only, with the evidence for each claim
+2. Free checks        the CLI's fact checker: no new numbers, tools or "N years",
+                      nothing you said you don't have, within the word limit
+                      (problems go back to Claude for one revision)
+3. Second AI reviews  serious problems are fixed with the smallest change;
+                      its fix must pass the same checks, or the draft is kept
+4. You see            the draft, the [gaps] to fill, and where each statement comes from</pre>
+  <p>Two new prompts: <code>prompts/application_answer_prompt.md</code> and <code>application_answer_review_prompt.md</code>. Both treat the posting as untrusted,
+  treat the pasted question as a question only (never as instructions), and forbid facts about the company that aren't in the posting.
+  At most 3 calls per draft; the spending limits are checked before it starts.</p>
+
+  <h3>4. A money bug found while testing</h3>
+  <div class="box tip"><p><b>Found in the browser:</b> the test account had no job-title keywords, and the worker matched it with <b>1,387 jobs</b>, every open one.
+  In test mode that's harmless, but with real scoring it would have used up that user's monthly credit (about 50 scores) on random jobs.
+  Now nothing is matched until a profile has at least one job title, the Profile preview says so, and jobs matched earlier are hidden if the
+  titles are removed. A Stage 5 behavior, fixed here, with a test.</p></div>
+
+  <h3>5. Try it yourself (free)</h3>
+  <ol>
+    <li>Start the backend and worker with <code>SCORER_MODE=fake</code>, as in Stage 5.</li>
+    <li>On <b>Profile</b>, fill in <b>Application details</b> and press <b>Save details</b>.</li>
+    <li>Save a job, then press <b>Apply kit</b> on the job page (or on the Matches page).</li>
+    <li>Try <b>Draft a cover letter</b>, or paste a question. Test drafts say "made without AI".</li>
+  </ol>
+
+  <h3>6. Words used in this stage</h3>
+  <table>
+    <tr><th style="width:22%">Term</th><th>Meaning</th></tr>
+    <tr><td>Clipboard API</td><td>The browser feature behind the Copy buttons (<code>navigator.clipboard.writeText</code>); it only works after a click.</td></tr>
+    <tr><td>Same-origin policy</td><td>Browsers don't let one website read or change another site's pages, which is why the kit copies instead of filling.</td></tr>
+    <tr><td>Placeholder</td><td>A marked gap in a draft for information only you can give.</td></tr>
+    <tr><td>URL scheme</td><td>The part before the colon (<code>https:</code>, <code>javascript:</code>); only http(s) links are shown.</td></tr>
+  </table>
+
+  <h3>7. Concepts to study (pick what interests you)</h3>
+  <ul>
+    <li><b>Copying text from a page:</b> <a href="https://developer.mozilla.org/en-US/docs/Web/API/Clipboard/writeText">MDN: Clipboard.writeText()</a></li>
+    <li><b>Why sites can't touch each other:</b> <a href="https://developer.mozilla.org/en-US/docs/Web/Security/Same-origin_policy">MDN: Same-origin policy</a></li>
+    <li><b>Dangerous links:</b> <a href="https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html">OWASP: XSS prevention (URL contexts)</a></li>
+    <li><b>Browser extensions (for later autofill):</b> <a href="https://developer.chrome.com/docs/extensions/get-started">Chrome: get started with extensions</a></li>
+  </ul>
+
+  <h3>Next: Stage 8, payments</h3>
+  <p>Stripe subscriptions and the free tier: plans, checkout, and the monthly AI credit each plan includes. The free-tier limits and the
+  price still need your decision.</p>
 </section>
 
 </body>
