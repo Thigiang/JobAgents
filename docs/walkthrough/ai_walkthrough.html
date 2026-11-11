@@ -36,6 +36,7 @@
   .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 4pt; margin: 6pt 0 10pt; font-size: 9pt; page-break-inside: avoid; }
   .flow span.step { border: 1px solid var(--accent); border-radius: 4px; padding: 3pt 6pt; background: #fff; text-align: center; }
   .flow span.arrow { color: var(--muted); }
+  .together { break-inside: avoid; page-break-inside: avoid; }
 </style>
 </head>
 <body>
@@ -51,6 +52,7 @@
     <li>Stage 0: Setup <span class="muted">(completed November 10, 2026)</span></li>
     <li>Stage 1: Backend and database <span class="muted">(completed November 10, 2026)</span></li>
     <li>Stage 2: Accounts and security <span class="muted">(completed November 10, 2026)</span></li>
+    <li>Stage 3: The website (React frontend) <span class="muted">(completed November 11, 2026)</span></li>
   </ol>
   <h3>How each stage works</h3>
   <ol>
@@ -537,6 +539,142 @@ cd backend
 
   <h3>Next: Stage 3, frontend</h3>
   <p>The React website: a login page and a job list page that talk to this backend, the first part that looks like a real product.</p>
+</section>
+
+<!-- ============================================================ STAGE 3 -->
+<section class="stage" id="stage-3">
+  <h2>Stage 3: The website (React frontend)</h2>
+
+  <div class="box">
+    <p><b>Goal:</b> the first part that looks like a real product: pages people use in a browser, built on the backend from Stages 1 and 2.</p>
+    <p><b>Result:</b> five pages (log in / sign up, jobs, job details, saved jobs, account), working on phone and desktop. Tested end to end
+    in a real browser at phone width with a throwaway account, which was then deleted. Commit <code>90232e5</code>.</p>
+  </div>
+
+  <h3>1. The big picture: who does what</h3>
+  <div class="flow">
+    <span class="step">Browser<br>(React pages)</span><span class="arrow">→ /api/jobs →</span>
+    <span class="step">Vite dev server<br>localhost:5173</span><span class="arrow">→ forwards →</span>
+    <span class="step">FastAPI<br>127.0.0.1:8000</span><span class="arrow">→</span>
+    <span class="step">PostgreSQL</span>
+  </div>
+  <p>The backend only answers with data (JSON). The frontend is everything the user sees: it asks the backend for data, then turns it
+  into pages. React builds the page from small reusable pieces called <b>components</b> (a Save button, a job card, the top bar).</p>
+  <p>On the laptop, <b>Vite</b> serves the React code and forwards anything starting with <code>/api</code> to FastAPI. To the browser,
+  both look like one address, so the login cookie from Stage 2 just works, with no cross-site setup. The live site will do the same
+  with one web address (Stage 9).</p>
+
+  <h3>2. Decisions made in this stage</h3>
+  <table>
+    <tr><th style="width:30%">Decision</th><th>Why</th></tr>
+    <tr><td><b>React + Vite</b>, a single-page app</td><td>One HTML page; React swaps the content when you click, so moving between pages is instant.
+      Vite is the standard, fast tool for building React apps.</td></tr>
+    <tr><td><b>React Router</b> for page addresses</td><td>Each page has its own address (<code>/jobs</code>, <code>/saved</code>), so Back, refresh and bookmarks work.</td></tr>
+    <tr><td><b>TanStack Query</b> for loading data</td><td>Handles loading states, caching and refreshing. The saved-jobs list is loaded once and shared
+      by every Save button on the page.</td></tr>
+    <tr><td><b>Tailwind CSS</b> for styling</td><td>Styles are written as short class names right on each element (<code>rounded-lg px-3</code>), so
+      there's no separate stylesheet to keep in sync.</td></tr>
+    <tr><td><b>TypeScript</b></td><td>JavaScript with types. The backend's answers are described once in <code>api.ts</code>, and mistakes such as a
+      misspelled field are caught before the page runs.</td></tr>
+    <tr><td><b>Filters live in the address</b> (<code>/jobs?q=data&amp;source=greenhouse</code>)</td><td>Back, refresh and shared links keep the search.</td></tr>
+    <tr><td><b>Phone-first layout</b></td><td>Many people browse jobs on their phone. Every page was checked at phone width.</td></tr>
+  </table>
+
+  <h3>3. The pages (src/main.tsx)</h3>
+<pre>&lt;Route path="/login" element={&lt;LoginPage /&gt;} /&gt;
+&lt;Route element={&lt;RequireLogin&gt;&lt;Layout /&gt;&lt;/RequireLogin&gt;}&gt;
+  &lt;Route path="/jobs"         element={&lt;JobsPage /&gt;} /&gt;
+  &lt;Route path="/jobs/:jobId"  element={&lt;JobDetailPage /&gt;} /&gt;
+  &lt;Route path="/saved"        element={&lt;SavedPage /&gt;} /&gt;
+  &lt;Route path="/account"      element={&lt;AccountPage /&gt;} /&gt;
+&lt;/Route&gt;</pre>
+  <table>
+    <tr><th style="width:22%">Page</th><th>What you can do</th></tr>
+    <tr><td>Log in / Sign up</td><td>One form that switches between the two. Clear errors ("Email or password is incorrect.").</td></tr>
+    <tr><td>Jobs</td><td>Search by title or company and by location; filter by "posted within", job board and closed postings; 20 per page; Save.</td></tr>
+    <tr><td>Job details</td><td>The full description, Save, and "View posting ↗", which opens the employer's own page in a new tab.</td></tr>
+    <tr><td>Saved</td><td>Tabs by status (New, Approved, Applied, Skipped) with counts; change a status; Remove.</td></tr>
+    <tr><td>Account</td><td>Change password; delete the account (needs the password <i>and</i> typing "delete").</td></tr>
+  </table>
+  <p><code>RequireLogin</code> wraps every page except login. If nobody is logged in, it sends the visitor to <code>/login</code> and remembers
+  where they were going, so after logging in they land back there.</p>
+
+  <h3>4. Talking to the backend (src/api.ts, src/auth.tsx)</h3>
+  <p>Every backend call goes through one function, <code>request()</code>, so errors are handled the same way everywhere. It turns the
+  backend's error answers into one readable sentence for the page.</p>
+  <p>The page can't see who is logged in by itself, because the cookie is HttpOnly (Stage 2) and JavaScript can't read it. So
+  <code>useMe()</code> asks <code>GET /api/auth/me</code>. A 401 answer simply means "nobody", not an error. On login or logout,
+  <code>useResetSession()</code> wipes everything cached, so one person's saved jobs can never flash on screen for the next.</p>
+
+  <div class="together">
+  <h3>5. Safety in the browser</h3>
+  <table>
+    <tr><th style="width:30%">Risk</th><th>Defense</th></tr>
+    <tr><td>A job posting contains code (for example a <code>&lt;script&gt;</code> tag)</td><td>Descriptions are shown as <b>plain text</b>, never as HTML.
+      React escapes text by default, so anything inside a posting is displayed, not run.</td></tr>
+    <tr><td>The employer's site reaching back into our tab</td><td>"View posting" uses <code>rel="noopener noreferrer"</code>: the new tab can't
+      control ours, and isn't told which page sent the visitor.</td></tr>
+    <tr><td>Deleting an account by accident</td><td>The Delete button stays off until you type "delete", and the password is required.</td></tr>
+  </table>
+  </div>
+
+  <h3>6. Testing it in a real browser</h3>
+  <p>Every page was used the way a person would, at phone width: sign up, search, filter, page through results, save jobs, open a job, change
+  statuses, remove a job, change the password, log out, log back in with the new password, and delete the account. Afterwards the database
+  had 0 test users, 0 saved jobs and 0 sessions left. This found five small problems, all fixed:</p>
+  <ul>
+    <li>A rejected email showed a long technical message. It now says "Please enter a real email address, like name@gmail.com."</li>
+    <li>"Next page" left you at the bottom of the new page. It now scrolls back to the first job.</li>
+    <li>On phones, "Log out" took a whole row of its own. The top bar now uses two compact rows.</li>
+    <li>On phones, saved job titles were cut off ("Senior Software Eng…"). They now wrap onto a second line.</li>
+    <li>"✓ Saved" broke across two lines on narrow screens. It now stays on one line.</li>
+  </ul>
+  <div class="box warn"><p><b>Troubleshooting story: the website wouldn't load.</b> Vite uses a helper program, esbuild, to prepare the code. It hung
+  forever, with no error. Testing showed esbuild worked instantly in any folder <i>except</i> inside Documents. macOS protects Documents and
+  silently blocks programs that haven't been given permission. Fix: allow <code>node</code> in System Settings → Privacy &amp; Security →
+  Files and Folders. Lesson: when something hangs with no error on a Mac, check privacy permissions.</p></div>
+
+  <h3>7. Try it yourself</h3>
+  <ol>
+    <li>Start the database (Docker Desktop open) and the backend (Stage 1, section 10).</li>
+    <li>In a terminal: <code>cd ~/Documents/JobAgents-website/frontend</code>, then <code>npm run dev</code>.</li>
+    <li>Open <code>http://localhost:5173</code>, create an account, and look around.</li>
+    <li>Edit a word in <code>src/pages/JobsPage.tsx</code> and save the file: the page updates instantly without reloading.</li>
+    <li>Make your browser window narrow to see the phone layout.</li>
+  </ol>
+
+  <h3>8. Words used in this stage</h3>
+  <table>
+    <tr><th style="width:22%">Term</th><th>Meaning</th></tr>
+    <tr><td>Frontend / backend</td><td>The part users see in the browser / the part on the server that holds data and rules.</td></tr>
+    <tr><td>Component</td><td>A reusable piece of a page written as a function, e.g. <code>&lt;SaveButton jobId=… /&gt;</code>.</td></tr>
+    <tr><td>JSX</td><td>The HTML-like syntax inside React code that describes what a component shows.</td></tr>
+    <tr><td>Props</td><td>The inputs given to a component, like <code>jobId</code>.</td></tr>
+    <tr><td>State</td><td>Values a component remembers between redraws, e.g. what's typed in a box (<code>useState</code>).</td></tr>
+    <tr><td>Hook</td><td>A React function starting with <code>use</code> (<code>useState</code>, <code>useQuery</code>, <code>useMe</code>) that gives a component data or abilities.</td></tr>
+    <tr><td>Route</td><td>A page address and the component shown for it.</td></tr>
+    <tr><td>Single-page app (SPA)</td><td>One HTML page whose content JavaScript swaps, instead of loading a new page per click.</td></tr>
+    <tr><td>Dev server / proxy</td><td>Vite's local server, which also forwards <code>/api</code> requests to the backend.</td></tr>
+    <tr><td>Build</td><td>Turning the source into small plain files for the live site (<code>npm run build</code> → <code>dist/</code>).</td></tr>
+    <tr><td>npm / node_modules</td><td>JavaScript's package installer / the folder where installed packages live.</td></tr>
+    <tr><td>Responsive</td><td>A layout that adapts to screen width; in Tailwind, <code>sm:</code> means "on screens at least 640 px wide".</td></tr>
+  </table>
+
+  <h3>9. Concepts to study (pick what interests you)</h3>
+  <ul>
+    <li><b>React basics (components, props, state):</b> <a href="https://react.dev/learn">react.dev/learn</a>, especially "Thinking in React"</li>
+    <li><b>TypeScript:</b> <a href="https://www.typescriptlang.org/docs/handbook/typescript-in-5-minutes.html">TypeScript in 5 minutes</a></li>
+    <li><b>Loading data:</b> <a href="https://tanstack.com/query/latest/docs/framework/react/overview">TanStack Query overview</a></li>
+    <li><b>Pages and addresses:</b> <a href="https://reactrouter.com/start/declarative/routing">React Router: routing</a></li>
+    <li><b>Styling:</b> <a href="https://tailwindcss.com/docs/styling-with-utility-classes">Tailwind: utility classes</a> and
+      <a href="https://tailwindcss.com/docs/responsive-design">responsive design</a></li>
+    <li><b>Vite:</b> <a href="https://vite.dev/guide/">vite.dev/guide</a> (what a dev server and a build are)</li>
+    <li><b>Browser security:</b> <a href="https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html">OWASP XSS Prevention cheat sheet</a></li>
+  </ul>
+
+  <h3>Next: Stage 4, profile and resume upload</h3>
+  <p>A profile page for target roles and locations, and uploading a resume as Word (.docx) or LaTeX, stored privately for each user.
+  This is what Stage 5's scoring will compare jobs against.</p>
 </section>
 
 </body>
