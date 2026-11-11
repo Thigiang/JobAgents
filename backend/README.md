@@ -1,6 +1,43 @@
 # Backend (FastAPI)
 
-The website's server: it stores users, jobs and resumes in PostgreSQL, and runs the job engine
-(`../jobagent/`, the same code the command-line tool uses) for each user.
+The website's server. It stores boards, jobs, users and resumes in PostgreSQL, and runs the job engine
+(`../jobagent/`, the same code the command-line tool uses).
 
-Built in Stage 1 (see `../docs/website-plan.md`). Nothing here yet.
+Stage 1 (done): the shared job database and a read-only API. Accounts come in Stage 2.
+
+## First-time setup
+From the project folder, start the database (Docker Desktop must be open):
+```bash
+docker compose up -d
+```
+Then from this `backend/` folder:
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/alembic upgrade head          # create or update the tables
+.venv/bin/python -m app.cli seed-boards # load the boards listed in ../config.toml
+```
+
+## Everyday commands (run from `backend/`)
+| Command | What it does |
+|---|---|
+| `.venv/bin/python -m app.cli fetch` | Fetch every board into the database (free; about 10 minutes, mostly Workday) |
+| `.venv/bin/uvicorn app.main:app --reload` | Start the API at http://127.0.0.1:8000 (docs page at `/docs`) |
+| `.venv/bin/pytest` | Run the tests (uses a separate `jobagents_test` database) |
+| `.venv/bin/alembic revision --autogenerate -m "what changed"` | After editing `app/models.py`: write a migration |
+| `.venv/bin/alembic upgrade head` | Apply migrations to the database |
+
+## Files
+| File | Purpose |
+|---|---|
+| `app/__init__.py` | Lets the backend import the shared engine in `../jobagent` |
+| `app/config.py` | Settings from `../.env` (database address, 21-day job cutoff) |
+| `app/db.py` | Database connection and per-request sessions |
+| `app/models.py` | The tables: boards, jobs, users, job_matches, resumes, api_calls |
+| `app/fetching.py` | The shared fetch: saves every posting, marks missing ones closed |
+| `app/cli.py` | `seed-boards` and `fetch` commands |
+| `app/schemas.py` | The shape of each API response |
+| `app/routes_jobs.py` | `/api/jobs`, `/api/jobs/{id}`, `/api/boards`, `/api/stats` |
+| `app/main.py` | Creates the app; `/api/health`; `/` goes to the docs page |
+| `migrations/` | Alembic migrations (database version history) |
+| `tests/` | Tests for the fetch and the API |

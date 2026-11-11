@@ -1,0 +1,12 @@
+# Backend packages. Install: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+fastapi>=0.115,<1
+uvicorn[standard]>=0.32,<1
+sqlalchemy>=2.0,<3
+psycopg[binary]>=3.2,<4
+alembic>=1.14,<2
+pydantic-settings>=2.6,<3
+certifi                # used by the shared engine (jobagent/sources.py)
+
+# Tests
+pytest>=8,<9
+httpx>=0.28,<1         # FastAPI's test client uses it

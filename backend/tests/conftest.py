@@ -1,0 +1,43 @@
+"""Test setup. Tests run against a separate database, jobagents_test, so real data is never touched.
+The tables are built with the real migrations, which also checks that the migrations work."""
+import os
+import re
+from pathlib import Path
+
+from dotenv_reader import read_env  # small helper below
+
+ENV = read_env(Path(__file__).resolve().parents[2] / ".env")
+# Same server and login as the app, different database name.
+os.environ["DATABASE_URL"] = re.sub(r"/[^/]+$", "/jobagents_test", os.environ.get("DATABASE_URL", ENV["DATABASE_URL"]))
+
+import pytest  # noqa: E402
+from alembic import command  # noqa: E402
+from alembic.config import Config  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import text  # noqa: E402
+
+from app.db import SessionLocal, engine  # noqa: E402
+from app.main import app  # noqa: E402
+
+assert engine.url.database == "jobagents_test", "tests must never run against the real database"
+
+
+@pytest.fixture(scope="session", autouse=True)
+def migrated():
+    cfg = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    command.downgrade(cfg, "base")   # start from nothing...
+    command.upgrade(cfg, "head")     # ...and build every table with the real migrations
+    yield
+
+
+@pytest.fixture
+def db():
+    with engine.begin() as conn:  # empty every table before each test
+        conn.execute(text("TRUNCATE api_calls, resumes, job_matches, users, jobs, boards RESTART IDENTITY CASCADE"))
+    with SessionLocal() as session:
+        yield session
+
+
+@pytest.fixture
+def client(db):
+    return TestClient(app)
