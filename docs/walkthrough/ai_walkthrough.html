@@ -53,6 +53,7 @@
     <li>Stage 1: Backend and database <span class="muted">(completed November 10, 2026)</span></li>
     <li>Stage 2: Accounts and security <span class="muted">(completed November 10, 2026)</span></li>
     <li>Stage 3: The website (React frontend) <span class="muted">(completed November 11, 2026)</span></li>
+    <li>Stage 4: Profile and resume upload <span class="muted">(completed November 11, 2026)</span></li>
   </ol>
   <h3>How each stage works</h3>
   <ol>
@@ -675,6 +676,129 @@ cd backend
   <h3>Next: Stage 4, profile and resume upload</h3>
   <p>A profile page for target roles and locations, and uploading a resume as Word (.docx) or LaTeX, stored privately for each user.
   This is what Stage 5's scoring will compare jobs against.</p>
+</section>
+
+<!-- ============================================================ STAGE 4 -->
+<section class="stage" id="stage-4">
+  <h2>Stage 4: Profile and resume upload</h2>
+
+  <div class="box">
+    <p><b>Goal:</b> give each user what the AI will need in Stage 5: their resume, and their own search settings.</p>
+    <p><b>Result:</b> a Profile page where users upload Word or LaTeX resumes, see the text the AI will read, and set the job filters
+    the command-line tool keeps in <code>config.toml</code>, with a live count of matching jobs. Jobs can be filtered by "fits my profile".
+    74 tests (38 new); tested in a real browser. Commit <code>0c8a470</code>.</p>
+  </div>
+
+  <h3>1. What scoring needs from each user</h3>
+  <p>The command-line tool reads four things about <i>you</i> from files. The website keeps them per user instead:</p>
+  <table>
+    <tr><th style="width:34%">In the CLI</th><th style="width:30%">On the website</th><th>Used for</th></tr>
+    <tr><td><code>config.toml</code> [search]: titles, locations, years, PhD</td><td>Profile → Search settings (<code>profiles</code> table)</td><td>Free filters: which jobs are yours</td></tr>
+    <tr><td><code>config.toml</code> [profile] preferences</td><td>"What you're looking for"</td><td>The scorer weighs it (Stage 5)</td></tr>
+    <tr><td><code>verified_supplemental_facts.md</code></td><td>"Facts not on your resume"</td><td>Scoring and tailoring</td></tr>
+    <tr><td>master resume (.tex)</td><td>Uploaded resume file + its text (<code>resumes</code> table)</td><td>Scoring reads the text; tailoring edits the file (Stage 6)</td></tr>
+  </table>
+
+  <h3>2. Decisions made in this stage</h3>
+  <table>
+    <tr><th style="width:30%">Decision</th><th>Why</th></tr>
+    <tr><td><b>Reuse the CLI's filter code</b> (<code>matches_filters</code>, <code>requirement_blockers</code>)</td><td>One set of rules for both, already tested
+      on real postings. The website only passes each user's settings in.</td></tr>
+    <tr><td><b>Live preview count</b> while editing</td><td>"6 of 1,387 open jobs fit" shows at once whether the settings are too strict or too loose,
+      before any money is spent scoring.</td></tr>
+    <tr><td><b>Show the extracted text</b> ("What the AI will read")</td><td>Text inside images or text boxes can get lost. Showing it lets people
+      catch problems themselves.</td></tr>
+    <tr><td><b>Files on disk, not in the database</b></td><td>Databases are for small structured data. Files go in storage; the table keeps a pointer.
+      On the laptop that's a private folder; at launch it moves to cloud storage (Stage 9) without other code changing.</td></tr>
+    <tr><td><b>Up to 5 resumes, one "in use"</b></td><td>People keep versions (analyst vs scientist). The database itself guarantees only one is active.</td></tr>
+    <tr><td><b>"Start from an example"</b></td><td>A blank form is hard to start. The example (early-career data roles) is fully editable.</td></tr>
+  </table>
+
+  <h3>3. Uploads are untrusted: checking files (app/resume_files.py)</h3>
+  <p>A file's name says nothing about what's inside: anyone can rename a program to <code>resume.docx</code>. So every upload is checked by its contents:</p>
+  <table>
+    <tr><th style="width:30%">Check</th><th>What it stops</th></tr>
+    <tr><td>Only <code>.docx</code> and <code>.tex</code></td><td>PDFs (can't be edited for tailoring), old <code>.doc</code>, and anything else, each with a message saying what to do instead.</td></tr>
+    <tr><td>A .docx must be a real Word file</td><td>A .docx is a zip folder with <code>word/document.xml</code> inside. Renamed programs or random zips are refused.</td></tr>
+    <tr><td>Unpacked size limit (25 MB)</td><td>A <b>zip bomb</b>: a tiny file that unpacks to gigabytes and fills the server's memory.</td></tr>
+    <tr><td>No macros</td><td>Macros are small programs inside Office files, a classic way to spread malware.</td></tr>
+    <tr><td>2 MB upload limit, checked twice</td><td><code>main.py</code> refuses oversized requests <i>before</i> reading them, so nobody can fill the disk.</td></tr>
+    <tr><td>LaTeX is read, never compiled</td><td>Compiling LaTeX runs a program that can read and write files on the server. Stage 6 will compile it in a locked-down sandbox.</td></tr>
+    <tr><td>Enough readable text</td><td>A resume that's really a picture gives the AI nothing to read; the user is told why.</td></tr>
+  </table>
+  <p>Every failed check is also a test: 14 kinds of bad file are tried, and after each one the test confirms nothing was stored.</p>
+
+  <h3>4. Storing files privately (app/storage.py)</h3>
+<pre>storage/
+  u12/                 ← one folder per user, owner-only (700)
+    3f9a0c…e1.docx     ← random name, owner-only (600)</pre>
+  <ul>
+    <li><b>Random names:</b> never the name the user gave, so a crafted name like <code>../../.env.docx</code> can't reach other folders.
+      The original name is only kept as text, for display.</li>
+    <li><b>No direct web address:</b> files are only reachable through <code>/api/resumes/{id}/file</code>, which checks who is asking. Someone else's resume gets 404.</li>
+    <li><b>Downloads are "attachments":</b> the browser always saves the file and never opens it inside our page, and <code>no-store</code> keeps copies out of caches.</li>
+    <li><b>Deleting really deletes:</b> removing a resume removes its file; deleting the account removes the user's whole folder (checked in tests and in the browser).</li>
+  </ul>
+
+  <h3>5. Reading the text</h3>
+  <p><b>Word:</b> python-docx opens the file, then every paragraph is read in order, including tables, text boxes (Word stores them twice; the copy
+  is skipped) and the page header, where many people put their name and contact details.</p>
+  <p><b>LaTeX:</b> only the part between <code>\begin{document}</code> and <code>\end{document}</code>. Comments, spacing and formatting commands are
+  removed; headings, bullets and table cells are kept apart. The CLI's own <code>latex_to_plain</code> does the last step.</p>
+  <div class="box tip"><p><b>A bug the browser test caught:</b> a sample resume written as <code>\begin{center}{\LARGE Sam Example}</code> lost the
+  name, because the rule removing <code>\begin{center}</code> also removed the braces after it, where tables keep their settings.
+  Now only environments that take settings (tables, minipages) lose them, matched brace by brace. Your own resume never hit this, but other
+  people's templates would have. A test now covers it.</p></div>
+
+  <h3>6. The new endpoints</h3>
+  <table>
+    <tr><th style="width:42%">Endpoint</th><th>Does</th></tr>
+    <tr><td><code>GET / PUT /api/profile</code></td><td>Read / save my search settings (phrases are trimmed, lowercased, de-duplicated).</td></tr>
+    <tr><td><code>POST /api/profile/preview</code></td><td>Count the open jobs some settings would let through, without saving.</td></tr>
+    <tr><td><code>GET /api/jobs?fits_profile=true</code></td><td>The job list, filtered by my saved settings (login needed for this option only).</td></tr>
+    <tr><td><code>GET / POST /api/resumes</code></td><td>List / upload (the new one becomes "in use").</td></tr>
+    <tr><td><code>GET /api/resumes/{id}</code>, <code>…/file</code></td><td>The text the AI reads / the original file.</td></tr>
+    <tr><td><code>POST …/{id}/activate</code>, <code>DELETE …/{id}</code></td><td>Use this one / delete it and its file.</td></tr>
+  </table>
+
+  <h3>7. Try it yourself</h3>
+  <ol>
+    <li>Start the backend and the website (Stage 3, section 7), and log in.</li>
+    <li>Open <b>Profile</b> and upload a .docx or .tex resume. Open "What the AI will read" and check nothing is missing.</li>
+    <li>Click <b>Start from an example</b>, then add and remove chips. Watch the count change.</li>
+    <li>Save, then click <b>See matching jobs</b>: the Jobs page with "Only jobs that fit my profile" ticked.</li>
+    <li>Try uploading a PDF to see the message.</li>
+  </ol>
+
+  <h3>8. Words used in this stage</h3>
+  <table>
+    <tr><th style="width:22%">Term</th><th>Meaning</th></tr>
+    <tr><td>Upload (multipart form)</td><td>How a browser sends a file: the request carries the file's bytes in a labeled section.</td></tr>
+    <tr><td>File storage</td><td>Where files live, apart from the database. Cloud versions: Amazon S3, Cloudflare R2.</td></tr>
+    <tr><td>Zip / zip bomb</td><td>A compressed bundle of files (.docx is one) / a tiny one that unpacks to something huge.</td></tr>
+    <tr><td>Macro</td><td>A small program saved inside an Office document.</td></tr>
+    <tr><td>Path traversal</td><td>Using <code>../</code> in a name to reach files outside the intended folder.</td></tr>
+    <tr><td>File permissions (600 / 700)</td><td>Who may read a file or folder; 600/700 means only the owner.</td></tr>
+    <tr><td>Content-Disposition: attachment</td><td>Tells the browser to save a download rather than display it.</td></tr>
+    <tr><td>Debounce</td><td>Waiting until typing stops (0.6 s) before asking the server, instead of on every key.</td></tr>
+    <tr><td>Partial unique index</td><td>A database rule for some rows only: "one row per user <i>where</i> is_active".</td></tr>
+    <tr><td>413</td><td>"Content too large."</td></tr>
+  </table>
+
+  <h3>9. Concepts to study (pick what interests you)</h3>
+  <ul>
+    <li><b>Safe file uploads:</b> <a href="https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html">OWASP File Upload cheat sheet</a></li>
+    <li><b>Uploads in FastAPI:</b> <a href="https://fastapi.tiangolo.com/tutorial/request-files/">fastapi.tiangolo.com/tutorial/request-files</a></li>
+    <li><b>Path traversal:</b> <a href="https://owasp.org/www-community/attacks/Path_Traversal">OWASP: Path Traversal</a></li>
+    <li><b>Inside a .docx:</b> <a href="https://python-docx.readthedocs.io/en/latest/">python-docx documentation</a></li>
+    <li><b>Forms in React:</b> <a href="https://react.dev/learn/reacting-to-input-with-state">react.dev: Reacting to input with state</a></li>
+    <li><b>Partial indexes:</b> <a href="https://www.postgresql.org/docs/current/indexes-partial.html">PostgreSQL: partial indexes</a></li>
+  </ul>
+
+  <h3>Next: Stage 5, scoring per user</h3>
+  <p>Background workers send each user's matching jobs, with their resume text and preferences, to Claude for a fit score, the same
+  scoring the CLI does. Each user's AI spending is logged and capped. This is the first stage that costs money to run, so every paid test
+  will be checked with you first.</p>
 </section>
 
 </body>
