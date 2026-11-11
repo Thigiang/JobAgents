@@ -42,8 +42,18 @@ def _has(term: str, text: str) -> bool:
 
 
 def parse_facts(facts_md: str) -> tuple[str, list[str]]:
-    """Returns (text of confirmed facts, list of 'confirmed not held' items)."""
+    """Returns (text of confirmed facts, list of 'confirmed not held' items).
+
+    The CLI's facts file marks each fact "Confirmation status: confirmed" and lists skills the candidate
+    doesn't have under "## Confirmed not held". Facts typed on the website have no such marks: the user wrote
+    them all, so all of it counts as confirmed (apart from a "Confirmed not held" list, if they used one)."""
     confirmed, not_held = [], []
+    if not re.search(r"confirmation status:", facts_md, re.I):
+        parts = re.split(r"^##\s*Confirmed not held\s*$", facts_md, maxsplit=1, flags=re.M | re.I)
+        if len(parts) == 2:
+            not_held = [re.sub(r"\s*\(confirmed[^)]*\).*", "", l.strip()[2:]).strip()
+                        for l in parts[1].splitlines() if l.strip().startswith(("- ", "* "))]
+        return parts[0].strip(), not_held
     for block in re.split(r"\n(?=###? )", facts_md):
         if block.startswith("## Confirmed not held"):
             not_held = [re.sub(r"\s*\(confirmed[^)]*\).*", "", l[2:]).strip()

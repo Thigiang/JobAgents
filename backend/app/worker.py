@@ -41,7 +41,8 @@ def main():
         with SessionLocal() as db:
             report = run_round(db)
         if report.busy or report.stopped:
-            log.info("matched %d, analyzed %d, screened %d%s", report.matched, report.analyzed, report.screened,
+            log.info("matched %d, analyzed %d, tailored %d, screened %d%s", report.matched, report.analyzed,
+                     report.tailored, report.screened,
                      f" (stopped: {report.stopped})" if report.stopped else "")
         if args.once:
             break

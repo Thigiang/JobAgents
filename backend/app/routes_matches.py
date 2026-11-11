@@ -13,10 +13,11 @@ from sqlalchemy.orm import Session
 from .auth import current_user
 from .config import get_settings
 from .db import get_db
-from .models import Job, JobMatch, Profile, User
+from .models import Job, JobMatch, Profile, TailoredResume, User
 from .routes_jobs import _summary
 from .schemas import MatchCreate, MatchDetail, MatchOut, MatchUpdate, UserStatus
 from .scoring import active_resume, fingerprint, model_name, spending_block
+from .tailoring import delete_files
 
 router = APIRouter(prefix="/api/matches", tags=["my matches"])
 
@@ -133,5 +134,7 @@ def remove_match(match_id: int, user: User = Depends(current_user), db: Session 
     if match.origin == "auto":
         match.status = "skipped"   # kept, or the filters would add it straight back
     else:
+        for t in db.scalars(select(TailoredResume).where(TailoredResume.match_id == match.id)):
+            delete_files(t)        # the rows go with the match; their files must go too
         db.delete(match)
     db.commit()

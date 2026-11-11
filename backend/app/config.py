@@ -58,6 +58,22 @@ class Settings(BaseSettings):
     worker_sleep_seconds: int = 30   # pause when there is nothing to do
     max_score_attempts: int = 3      # give up on a job after this many failed calls
 
+    # ---- tailoring and PDFs (Stage 6)
+    # Tailoring uses the same scorer_mode switch: off, fake (free made-up edits) or live.
+    tailoring_model: str = "claude-opus-5-5"
+    audit_model: str = "claude-opus-5-5"     # the independent reviewer of the edits
+    tailoring_effort: str = "medium"         # needs more care than scoring
+    tailoring_max_revisions: int = 2         # extra rounds when edits fail checks or the resume runs long
+    # Assumed cost when checking limits before starting: the CLI's real runs cost about $0.50 (tailoring
+    # plus audit, with revisions).
+    tailoring_estimate_usd: float = 0.60
+    # How resumes become PDFs: "docker" (the locked-down sandbox, see app/render.py) or "fake" (no PDF,
+    # a made-up page count; for tests).
+    renderer: Literal["docker", "fake"] = "docker"
+    render_image: str = "jobagents-render:1"
+    render_timeout_seconds: int = 90
+    fake_render_chars_per_page: int = 6000
+
 
 @lru_cache
 def get_settings() -> Settings:

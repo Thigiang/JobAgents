@@ -205,3 +205,30 @@ class ResumeOut(BaseModel):
 
 class ResumeDetail(ResumeOut):
     text: str             # what the AI will read
+
+
+# ---- tailored resumes (Stage 6)
+
+class TailorRequest(BaseModel):
+    anyway: bool = Field(False, description="Tailor even though the analysis found a must-have requirement missing")
+
+
+class TailoringOut(BaseModel):
+    id: int
+    match_id: int
+    format: Literal["latex", "docx"]
+    status: Literal["queued", "running", "done", "skipped", "failed"]
+    # Why a queued tailoring hasn't started: "analysis" (the full analysis comes first), "limit" (monthly AI
+    # credit used), "site_limit", "off" (AI is turned off), or None (it's next in line).
+    waiting_for: Literal["analysis", "limit", "site_limit", "off"] | None
+    anyway: bool
+    requested_at: datetime
+    finished_at: datetime | None
+    error: str | None
+    pages: int | None
+    file_name: str | None
+    has_file: bool
+    has_pdf: bool
+    cost_usd: float | None
+    test_only: bool
+    report: dict | None   # edits with their original wording, audit, gaps, questions

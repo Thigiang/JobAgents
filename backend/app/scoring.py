@@ -4,7 +4,8 @@ Each round:
   1. Match (free). For each active user, add the open jobs that pass their profile's filters to their list
      (job_matches, origin "auto"). Only redone when their settings changed or new jobs arrived.
   2. Full analyses the user asked for (they're waiting for these, so they go first).
-  3. Screen (paid). Score unscored matches with Claude, one user at a time, a batch per user: the prompt
+  3. Tailored resumes the user asked for (app/tailoring.py), one per user per round.
+  4. Screen (paid). Score unscored matches with Claude, one user at a time, a batch per user: the prompt
      and resume are the same for the whole batch, so the API caches them and later calls cost less.
 
 Money is protected three ways: the scorer_mode switch ("off" unless turned on), a monthly limit per user,
@@ -310,12 +311,13 @@ def _work_for_user(db: Session, user: User, query, step: str, estimate: float, r
 class RoundReport:
     matched: int = 0
     analyzed: int = 0
+    tailored: int = 0
     screened: int = 0
     stopped: str | None = None
 
     @property
     def busy(self) -> bool:
-        return bool(self.matched or self.analyzed or self.screened)
+        return bool(self.matched or self.analyzed or self.tailored or self.screened)
 
 
 def run_round(db: Session) -> RoundReport:
@@ -333,6 +335,9 @@ def run_round(db: Session) -> RoundReport:
     try:
         for user in users:
             _work_for_user(db, user, to_analyze(user.id), "full", s.analysis_estimate_usd, report)
+        # Tailorings the users asked for (they need the full analysis, so they come after it).
+        from .tailoring import run_tailorings
+        run_tailorings(db, users, report)
         # Round robin: whoever was scored longest ago goes first.
         last_scored = {uid: t for uid, t in db.execute(
             select(JobMatch.user_id, func.max(JobMatch.scored_at)).group_by(JobMatch.user_id))}

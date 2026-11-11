@@ -13,6 +13,8 @@ ENV = read_env(Path(__file__).resolve().parents[2] / ".env")
 # Uploaded files go to a throwaway folder, never the real storage folder.
 STORAGE_DIR = Path(tempfile.mkdtemp(prefix="jobagents-test-storage-"))
 os.environ["STORAGE_DIR"] = str(STORAGE_DIR)
+# PDFs: a made-up page count, no Docker. Tests marked "sandbox" use the real sandbox when it is available.
+os.environ["RENDERER"] = "fake"
 os.environ["DATABASE_URL"] = re.sub(r"/[^/]+$", "/jobagents_test", os.environ.get("DATABASE_URL", ENV["DATABASE_URL"]))
 
 import pytest  # noqa: E402
@@ -40,7 +42,7 @@ def migrated():
 @pytest.fixture
 def db():
     with engine.begin() as conn:  # empty every table before each test
-        conn.execute(text("TRUNCATE api_calls, resumes, profiles, job_matches, sessions, users, jobs, boards "
+        conn.execute(text("TRUNCATE api_calls, tailored_resumes, resumes, profiles, job_matches, sessions, users, jobs, boards "
                           "RESTART IDENTITY CASCADE"))
     shutil.rmtree(STORAGE_DIR, ignore_errors=True)  # ...and every uploaded file
     with SessionLocal() as session:

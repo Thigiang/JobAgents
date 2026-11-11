@@ -100,6 +100,52 @@ export type Resume = {
 
 export type ResumeDetail = Resume & { text: string };
 
+export type TailoringEdit = {
+  op: "rewrite" | "remove" | "move" | "add";
+  target_id: string;
+  new_text: string | null;
+  anchor_id: string | null;
+  position: "before" | "after" | null;
+  reason: string;
+};
+
+export type TailoringQuestion = { question: string; why_it_matters: string; acceptable_evidence: string };
+
+export type TailoringReport = {
+  decision: "tailor" | "skip";
+  result: {
+    decision_reason: string;
+    strategy: string[];
+    remaining_gaps: string[];
+    questions: TailoringQuestion[];
+    limitations: string[];
+  };
+  applied_edits?: TailoringEdit[];
+  originals?: Record<string, string>;   // each changed line as it was in your resume
+  audit_actions?: string[];
+  dropped_edits?: { edit: TailoringEdit; problems: string[] }[];
+  audit?: { overall_verdict: string } | null;
+};
+
+export type Tailoring = {
+  id: number;
+  match_id: number;
+  format: "latex" | "docx";
+  status: "queued" | "running" | "done" | "skipped" | "failed";
+  waiting_for: "analysis" | "limit" | "site_limit" | "off" | null;
+  anyway: boolean;
+  requested_at: string;
+  finished_at: string | null;
+  error: string | null;
+  pages: number | null;
+  file_name: string | null;
+  has_file: boolean;
+  has_pdf: boolean;
+  cost_usd: number | null;
+  test_only: boolean;
+  report: TailoringReport | null;
+};
+
 export type JobFilters = {
   q?: string;
   location?: string;
@@ -198,4 +244,11 @@ export const api = {
   deleteResume: (id: number) => request<void>(`/resumes/${id}`, { method: "DELETE" }),
   /** A plain link: the browser downloads the file itself, sending the login cookie. */
   resumeFileUrl: (id: number) => `/api/resumes/${id}/file`,
+
+  // tailored resumes
+  tailor: (matchId: number, anyway = false) =>
+    request<Tailoring>(`/matches/${matchId}/tailor`, { method: "POST", body: { anyway } }),
+  tailorings: (matchId: number) => request<Tailoring[]>(`/matches/${matchId}/tailorings`),
+  deleteTailoring: (id: number) => request<void>(`/tailorings/${id}`, { method: "DELETE" }),
+  tailoringFileUrl: (id: number, kind: "file" | "pdf") => `/api/tailorings/${id}/download?kind=${kind}`,
 };

@@ -120,6 +120,13 @@ class Inputs:
     out_root: Path
 
 
+@dataclass
+class Prompts:
+    tailor: str
+    config: str
+    audit: str
+
+
 def _analysis_for_prompt(analysis: dict) -> str:
     keep = {k: v for k, v in analysis.items() if k not in ("rubric", "job_url", "mode", "score_check_warnings")}
     return json.dumps(keep, indent=1)
@@ -137,15 +144,31 @@ def _feedback(structure: dict, facts: dict, pages: int, page_limit: int, compile
     return "\n".join(lines)
 
 
-def fit_pages(tex: str, units, edits: list[dict], page_limit: int) -> tuple[list[dict], list[str]]:
+def spare_lines(doc, page_limit: int, max_probe: int = 3) -> int:
+    """How many extra one-line bullets fit before the resume exceeds page_limit (0..max_probe).
+    Found by building the resume with short filler bullets added; returns -1 if it can't be measured."""
+    anchor = next((u for u in doc.units if u.kind == "bullet"), None)
+    if anchor is None:
+        return -1
+    for n in range(1, max_probe + 1):
+        filler = [{"op": "add", "target_id": anchor.id, "new_text": "Filler line"}] * n
+        pages, err = doc.pages(doc.apply(filler))
+        if err:
+            return -1
+        if pages > page_limit:
+            return n - 1
+    return max_probe
+
+
+def fit_pages(doc, edits: list[dict], page_limit: int) -> tuple[list[dict], list[str]]:
     """The audit can undo cuts that made room. If the result overflows, undo added lines, then the rewrites
-    that grew the most, until it fits. Local compiles only, so free."""
-    by_id = {u.id: u for u in units}
+    that grew the most, until it fits. Local builds only, so free."""
+    by_id = {u.id: u for u in doc.units}
     growth = lambda e: len(e["new_text"]) - len(by_id[e["target_id"]].text)
     candidates = [e for e in reversed(edits) if e["op"] == "add"]
     candidates += sorted((e for e in edits if e["op"] == "rewrite" and growth(e) > 0), key=growth, reverse=True)
     kept = list(edits)
-    fits = lambda es: (lambda r: not r[1] and r[0] <= page_limit)(resume_tex.page_count(resume_tex.apply_edits(tex, units, es)))
+    fits = lambda es: (lambda r: not r[1] and r[0] <= page_limit)(doc.pages(doc.apply(es)))
     undone = []
     for e in candidates:
         if fits(kept):
@@ -166,32 +189,43 @@ def _slug(text: str) -> str:
     return re.sub(r"-+", "-", re.sub(r"[^A-Za-z0-9]+", "-", text)).strip("-")
 
 
-def tailor_job(row, analysis: dict, inp: Inputs, log=print, anyway: bool = False) -> dict:
-    client = anthropic.Anthropic()
-    usage = Usage(inp.model)
-    audit_usage = Usage(inp.audit_model)
-    units = resume_tex.parse(inp.tex)
-    resume_text = resume_tex.render(inp.tex, units)
+KIND_NAMES = {"summary": "[S1] the summary", "skill": "[K1]… skills rows", "bullet": "[B1]… bullets",
+              "entry": "[P1]… project entries"}
+
+
+def run_tailoring(doc, row, analysis: dict, prompts: Prompts, facts: str, page_limit: int, call,
+                  max_revisions: int = 2, log=print, anyway: bool = False) -> tuple[dict, object]:
+    """The whole tailoring flow for one resume and one job. Returns (report, tailored source).
+
+    `doc` is the resume (resume_tex.TexDocument, or the website's Word document): its editable lines,
+    a plain-text view, apply(edits) -> new source, and pages(source) -> (pages, error).
+    `call(step, system, messages, schema)` makes one Claude call ("tailor" or "audit") and returns the
+    response; the caller decides the model, records the cost and may stop for spending limits."""
+    units = doc.units
+    resume_text = doc.render()
 
     # Stable across jobs, so cached: instructions, config, resume and facts.
     system = [{"type": "text", "cache_control": {"type": "ephemeral"}, "text": (
-        f"{inp.tailor_prompt.strip()}\n\n<RESUME_TAILORING_CONFIG>\n{inp.tailor_config.strip()}\n</RESUME_TAILORING_CONFIG>\n\n"
+        f"{prompts.tailor.strip()}\n\n<RESUME_TAILORING_CONFIG>\n{prompts.config.strip()}\n</RESUME_TAILORING_CONFIG>\n\n"
         f"<SOURCE_RESUME>\n{resume_text}\n</SOURCE_RESUME>\n\n"
-        f"<VERIFIED_SUPPLEMENTAL_FACTS>\n{inp.facts.strip()}\n</VERIFIED_SUPPLEMENTAL_FACTS>\n")}]
+        f"<VERIFIED_SUPPLEMENTAL_FACTS>\n{facts.strip()}\n</VERIFIED_SUPPLEMENTAL_FACTS>\n")}]
     job_block = (
         f"<JOB_DESCRIPTION>\nJob title: {row['title']}\nCompany: {row['company']}\nLocation: {row['location']}\n"
         f"Job posting URL: {row['url']}\n\n{strip_boilerplate(row['description'])}\n</JOB_DESCRIPTION>\n\n"
         f"<EXISTING_MATCH_ANALYSIS>\n{_analysis_for_prompt(analysis)}\n</EXISTING_MATCH_ANALYSIS>\n\n"
         f"Tailor the resume for this job.")
+    kinds = [KIND_NAMES[k] for k in KIND_NAMES if any(u.kind == k for u in units)]
+    if set(KIND_NAMES) - {u.kind for u in units}:
+        job_block += f"\n\nThis resume's editable lines are only: {', '.join(kinds)}. Other line types cannot be edited."
     # Measured locally (free) so Claude can plan length up front instead of overflowing and revising.
-    spare = resume_tex.spare_lines(inp.tex, units, inp.page_limit)
+    spare = spare_lines(doc, page_limit)
     if spare == 0:
-        job_block += (f"\n\nPage budget: the source resume already fills its {inp.page_limit}-page limit. "
+        job_block += (f"\n\nPage budget: the source resume already fills its {page_limit}-page limit. "
                       "Any edit that makes the resume longer (an added bullet, or a rewrite that wraps onto "
                       "another line) must be offset by a cut elsewhere.")
     elif spare > 0:
         job_block += (f"\n\nPage budget: about {spare} more single line(s) fit within the "
-                      f"{inp.page_limit}-page limit; beyond that, offset additions with cuts.")
+                      f"{page_limit}-page limit; beyond that, offset additions with cuts.")
     if anyway:  # the candidate chose to apply despite the gaps; tailoring still must not hide them
         job_block += ("\n\nThe candidate has decided to apply despite the gaps in the match analysis. Do not skip "
                       "because of a mandatory-requirement gap; tailor truthfully, and do not hide or misstate the gap.")
@@ -199,24 +233,22 @@ def tailor_job(row, analysis: dict, inp: Inputs, log=print, anyway: bool = False
 
     # 1-3: tailor, check, revise
     rounds = []
-    for attempt in range(inp.max_revisions + 1):
-        response = _call(client, inp.model, inp.effort, system, messages, TailoringResult, usage)
+    for attempt in range(max_revisions + 1):
+        response = call("tailor", system, messages, TailoringResult)
         result: TailoringResult = response.parsed_output
         if result.decision == "skip":
             log(f"  Claude recommends skipping: {result.decision_reason}")
-            return {"decision": "skip", "result": result.model_dump(), "usage": usage.tokens,
-                    "cost": usage.cost(), "rounds": rounds}
+            return {"decision": "skip", "result": result.model_dump(), "rounds": rounds}, None
         edits = [e.model_dump() for e in result.edits]
         structure = factcheck.check_structure(edits, units)
-        facts_problems, warnings = factcheck.check_facts(edits, units, resume_text, inp.facts)
+        facts_problems, warnings = factcheck.check_facts(edits, units, resume_text, facts)
         ok_edits = [e for i, e in enumerate(edits, 1) if i not in structure and i not in facts_problems]
-        new_tex = resume_tex.apply_edits(inp.tex, units, ok_edits)
-        pages, compile_error = resume_tex.page_count(new_tex)
-        feedback = _feedback(structure, facts_problems, pages, inp.page_limit, compile_error)
+        pages, compile_error = doc.pages(doc.apply(ok_edits))
+        feedback = _feedback(structure, facts_problems, pages, page_limit, compile_error)
         rounds.append({"edits": len(edits), "failed": len(structure) + len(facts_problems), "pages": pages,
                        "feedback": feedback})
         log(f"  round {attempt + 1}: {len(edits)} edits, {len(edits) - len(ok_edits)} failed checks, {pages} page(s)")
-        if not feedback or attempt == inp.max_revisions:
+        if not feedback or attempt == max_revisions:
             break
         messages += [{"role": "assistant", "content": response.content},
                      {"role": "user", "content": f"<WORKFLOW_FEEDBACK>\n{feedback}\n</WORKFLOW_FEEDBACK>\n\n"
@@ -248,14 +280,12 @@ def tailor_job(row, analysis: dict, inp: Inputs, log=print, anyway: bool = False
     audit = None
     if ok_edits:
         audit_system = [{"type": "text", "cache_control": {"type": "ephemeral"}, "text": (
-            f"{inp.audit_prompt.strip()}\n\n<ORIGINAL_RESUME>\n{resume_text}\n</ORIGINAL_RESUME>\n\n"
-            f"<VERIFIED_SUPPLEMENTAL_FACTS>\n{inp.facts.strip()}\n</VERIFIED_SUPPLEMENTAL_FACTS>\n")}]
+            f"{prompts.audit.strip()}\n\n<ORIGINAL_RESUME>\n{resume_text}\n</ORIGINAL_RESUME>\n\n"
+            f"<VERIFIED_SUPPLEMENTAL_FACTS>\n{facts.strip()}\n</VERIFIED_SUPPLEMENTAL_FACTS>\n")}]
         audit_msg = (f"<JOB_DESCRIPTION>\nJob title: {row['title']}\nCompany: {row['company']}\n\n"
                      f"{strip_boilerplate(row['description'])}\n</JOB_DESCRIPTION>\n\n"
                      f"<PROPOSED_CHANGES>\n" + "\n\n".join(changes) + "\n</PROPOSED_CHANGES>\n\nAudit these changes.")
-        audit_resp = _call(client, inp.audit_model, inp.effort, audit_system,
-                           [{"role": "user", "content": audit_msg}], AuditResult, audit_usage)
-        audit = audit_resp.parsed_output
+        audit = call("audit", audit_system, [{"role": "user", "content": audit_msg}], AuditResult).parsed_output
         log(f"  audit: {audit.overall_verdict}")
 
     # Apply audit findings: fix with the auditor's wording, or revert.
@@ -271,7 +301,7 @@ def tailor_job(row, analysis: dict, inp: Inputs, log=print, anyway: bool = False
             fixed = dict(e, new_text=f.recommended_text) if f.recommended_text.strip() and e["op"] in ("rewrite", "add") else None
             if fixed:
                 s = factcheck.check_structure([fixed], units)
-                p, _ = factcheck.check_facts([fixed], units, resume_text, inp.facts)
+                p, _ = factcheck.check_facts([fixed], units, resume_text, facts)
                 if not s and not p:
                     final_edits[final_edits.index(e)] = fixed
                     audit_actions.append(f"Edit {f.edit_number}: reworded per audit ({f.severity}: {f.issue})")
@@ -279,28 +309,51 @@ def tailor_job(row, analysis: dict, inp: Inputs, log=print, anyway: bool = False
             final_edits.remove(e)
             audit_actions.append(f"Edit {f.edit_number}: reverted ({f.severity}: {f.issue})")
 
-    final_edits, fit_actions = fit_pages(inp.tex, units, final_edits, inp.page_limit)
+    final_edits, fit_actions = fit_pages(doc, final_edits, page_limit)
     audit_actions += fit_actions
-
-    # 5: build and save
-    role = _slug(row["title"])
-    name = f"{inp.file_prefix}_{_slug(result.industry)}_{_slug(result.company_short)}_{role}"
-    out_dir = inp.out_root / name
-    final_tex = resume_tex.apply_edits(inp.tex, units, final_edits)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / f"{name}.tex").write_text(final_tex)
-    pdf, pages, compile_error = resume_tex.compile_pdf(final_tex, out_dir, name)
+    final = doc.apply(final_edits)
+    pages, compile_error = doc.pages(final)
 
     report = {
         "decision": "tailor", "result": result.model_dump(), "applied_edits": final_edits, "dropped_edits": dropped,
         "check_warnings": {str(k): v for k, v in warnings.items()},
         "audit": audit.model_dump() if audit else None, "audit_actions": audit_actions,
         "rounds": rounds, "pages": pages, "compile_error": compile_error,
-        "output_dir": str(out_dir), "pdf": str(pdf) if pdf else None,
-        "usage": {"tailor": usage.tokens, "audit": audit_usage.tokens},
-        "cost": (usage.cost() or 0) + (audit_usage.cost() or 0),
+        "originals": {e["target_id"]: by_id[e["target_id"]].text for e in final_edits},
     }
-    (out_dir / "changes.md").write_text(change_report(row, report, units))
+    return report, final
+
+
+def tailor_job(row, analysis: dict, inp: Inputs, log=print, anyway: bool = False) -> dict:
+    """The command-line tool's tailoring: your .tex, compiled locally, saved under tailored/."""
+    client = anthropic.Anthropic()
+    usage = Usage(inp.model)
+    audit_usage = Usage(inp.audit_model)
+    doc = resume_tex.TexDocument(inp.tex)
+
+    def call(step, system, messages, schema):
+        if step == "audit":
+            return _call(client, inp.audit_model, inp.effort, system, messages, schema, audit_usage)
+        return _call(client, inp.model, inp.effort, system, messages, schema, usage)
+
+    prompts = Prompts(inp.tailor_prompt, inp.tailor_config, inp.audit_prompt)
+    report, final_tex = run_tailoring(doc, row, analysis, prompts, inp.facts, inp.page_limit, call,
+                                      inp.max_revisions, log, anyway)
+    if report["decision"] == "skip":
+        report.update(usage=usage.tokens, cost=usage.cost())
+        return report
+
+    # 5: build and save
+    result = report["result"]
+    name = f"{inp.file_prefix}_{_slug(result['industry'])}_{_slug(result['company_short'])}_{_slug(row['title'])}"
+    out_dir = inp.out_root / name
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / f"{name}.tex").write_text(final_tex)
+    pdf, pages, compile_error = resume_tex.compile_pdf(final_tex, out_dir, name)
+    report.update(pages=pages, compile_error=compile_error, output_dir=str(out_dir), pdf=str(pdf) if pdf else None,
+                  usage={"tailor": usage.tokens, "audit": audit_usage.tokens},
+                  cost=(usage.cost() or 0) + (audit_usage.cost() or 0))
+    (out_dir / "changes.md").write_text(change_report(row, report, doc.units))
     return report
 
 

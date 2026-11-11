@@ -196,3 +196,35 @@ class ApiCall(Base):
     cache_read_tokens: Mapped[int] = mapped_column(Integer)
     cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(10, 5))  # NULL when the model's price is unknown
     at: Mapped[datetime] = _now()
+
+
+class TailoredResume(Base):
+    """One tailoring of a user's resume for one of their matches: its progress, Claude's report (edits,
+    audit, questions), and where the tailored file and its PDF are stored. Each request makes a new row,
+    so earlier versions stay until the user deletes them."""
+    __tablename__ = "tailored_resumes"
+    __table_args__ = (
+        CheckConstraint("status IN ('queued','running','done','skipped','failed')", name="tailoring_status_known"),
+        # The worker's question "what is waiting to be tailored?" is answered from this index.
+        Index("ix_tailored_resumes_waiting", "requested_at", postgresql_where=sql_text("status IN ('queued','running')")),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    match_id: Mapped[int] = mapped_column(ForeignKey("job_matches.id", ondelete="CASCADE"), index=True)
+    resume_id: Mapped[int | None] = mapped_column(ForeignKey("resumes.id", ondelete="SET NULL"))
+    format: Mapped[str] = mapped_column(String(10))           # latex | docx, the same as the resume used
+    status: Mapped[str] = mapped_column(String(10), default="queued", server_default="queued")
+    anyway: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")  # despite a must-have gap
+    requested_at: Mapped[datetime] = _now()
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    error: Mapped[str | None] = mapped_column(Text)
+    report: Mapped[dict | None] = mapped_column(JSONB)        # edits, audit, gaps, questions
+    file_key: Mapped[str | None] = mapped_column(String(500))  # the tailored .tex or .docx
+    pdf_key: Mapped[str | None] = mapped_column(String(500))
+    pages: Mapped[int | None] = mapped_column(Integer)
+    file_name: Mapped[str | None] = mapped_column(String(200))  # download name, without extension
+    cost_usd: Mapped[Decimal | None] = mapped_column(Numeric(10, 5))
+    test_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, type Match, type Verdict } from "../api";
 import { ScoreBadge, ScoreTags } from "./Score";
+import TailorPanel from "./TailorPanel";
 import { useMatches } from "./SaveButton";
 import { Button, Card, ErrorNote } from "./ui";
 
@@ -18,7 +19,12 @@ export default function ScorePanel({ jobId }: { jobId: string }) {
       </Card>
     );
   }
-  return <MatchScore match={match} />;
+  return (
+    <>
+      <MatchScore match={match} />
+      <TailorPanel match={match} />
+    </>
+  );
 }
 
 function MatchScore({ match }: { match: Match }) {
