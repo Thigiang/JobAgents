@@ -57,6 +57,7 @@
     <li>Stage 5: AI scoring for every user <span class="muted">(completed November 11, 2026)</span></li>
     <li>Stage 6: Tailored resumes and PDFs <span class="muted">(completed November 11, 2026)</span></li>
     <li>Stage 7: The apply kit <span class="muted">(completed November 11, 2026)</span></li>
+    <li>Stage 8: Free and Pro plans (Stripe) <span class="muted">(completed November 11, 2026)</span></li>
   </ol>
   <h3>How each stage works</h3>
   <ol>
@@ -1159,6 +1160,95 @@ inside:    pdflatex -no-shell-escape                  can't run commands
   <h3>Next: Stage 8, payments</h3>
   <p>Stripe subscriptions and the free tier: plans, checkout, and the monthly AI credit each plan includes. The free-tier limits and the
   price still need your decision.</p>
+</section>
+
+<!-- ============================================================ STAGE 8 -->
+<section class="stage" id="stage-8">
+  <h2>Stage 8: Free and Pro plans (Stripe)</h2>
+
+  <div class="box">
+    <p><b>Goal:</b> let users pay for more AI credit, safely, without this server ever handling card numbers.</p>
+    <p><b>Result:</b> Free and Pro plans, upgrading through Stripe's own payment page, managing or cancelling on Stripe's billing page,
+    and signed webhooks that keep each user's plan up to date. 147 tests (10 new). Payments stay off until Stripe keys are added, and
+    <b>no real payment was made</b>. Commit <code>d177464</code>.</p>
+  </div>
+
+  <h3>1. The plans (your decision)</h3>
+  <table>
+    <tr><th style="width:22%">Plan</th><th style="width:18%">Price</th><th>Includes</th></tr>
+    <tr><td><b>Free</b></td><td>$0</td><td>$1 of AI credit every month (about 25 job scores), plus everything that isn't AI: job search, filters,
+      saved jobs, apply kits.</td></tr>
+    <tr><td><b>Pro</b></td><td>$19/month</td><td>$15 of AI credit every month (about 300 scores, or 30 tailored resumes). Cancel anytime.</td></tr>
+  </table>
+  <p>Credit resets on the 1st of each month. At full use, a Pro user leaves about $3.50 after AI costs and Stripe's fee (2.9% + $0.30):
+  thin but positive; most users won't use all their credit. Free users cost the site up to $1 each a month.</p>
+
+  <h3>2. Who does what</h3>
+  <div class="flow">
+    <span class="step">"Upgrade to Pro"</span><span class="arrow">→</span>
+    <span class="step">Stripe's payment page<br>(card typed there)</span><span class="arrow">→</span>
+    <span class="step">Stripe → our webhook<br>(signed message)</span><span class="arrow">→</span>
+    <span class="step">plan = Pro,<br>credit $15</span>
+  </div>
+  <table>
+    <tr><th style="width:30%">Stripe</th><th>This server</th></tr>
+    <tr><td>Shows the payment page (Checkout), keeps the card, charges monthly, retries failed cards, emails receipts,
+      and hosts the page to cancel or change the card (customer portal).</td>
+      <td>Sends the user to those pages, and updates their plan when Stripe's webhook says the subscription started,
+      changed, failed or ended. Stores only Stripe's ids, the status and the renewal date.</td></tr>
+  </table>
+  <p>Why not take payments ourselves? Handling card numbers brings strict security rules (PCI DSS). With Checkout, card numbers never
+  touch this server, and the website doesn't even send Stripe the user's email: Stripe asks for it on its own page.</p>
+
+  <h3>3. Webhooks you can trust (app/billing.py)</h3>
+  <p>The webhook address is public, so anyone could send it a fake "this user paid" message. Four defenses:</p>
+  <ul>
+    <li><b>Signature:</b> Stripe signs every message with a secret only Stripe and this server know (an HMAC). Messages that don't check out are
+      refused. The check is Stripe's own library code, and the tests sign messages the same way.</li>
+    <li><b>Once only:</b> Stripe may send an event twice. Each event id is stored in <code>stripe_events</code>; a repeat is ignored.</li>
+    <li><b>In order:</b> events can arrive late. One older than the last applied for that user is ignored.</li>
+    <li><b>The right subscription:</b> an old subscription ending can't downgrade someone who has since subscribed again.</li>
+  </ul>
+  <p>"Past due" (a card failed, Stripe is retrying) keeps Pro, with a warning to update the card. "Unpaid" or "canceled" returns to Free.
+  Cancelling keeps Pro until the end of the paid month.</p>
+
+  <h3>4. Deleting an account</h3>
+  <p>Deleting an account now cancels its subscription first, so nobody is charged for an account that's gone. If Stripe can't be
+  reached, the account is <i>not</i> deleted and the user is asked to try again; that's safer than deleting it and leaving the
+  subscription running.</p>
+
+  <h3>5. Turning payments on (Stripe test mode, no real money)</h3>
+  <ol>
+    <li>Create a Stripe account (you do this; I can't create accounts) and switch to <b>Test mode</b>.</li>
+    <li>Add a product "JobAgents Pro" with a $19/month recurring price; copy its <code>price_…</code> id.</li>
+    <li>Copy the test secret key <code>sk_test_…</code>; turn on the customer portal under Settings &gt; Billing.</li>
+    <li>Install the Stripe CLI and run <code>stripe listen --forward-to localhost:8000/api/billing/webhook</code>; it prints <code>whsec_…</code>.</li>
+    <li>Put the three values in <code>.env</code> yourself, restart the backend, and upgrade with Stripe's test card 4242 4242 4242 4242.</li>
+  </ol>
+
+  <h3>6. Words used in this stage</h3>
+  <table>
+    <tr><th style="width:22%">Term</th><th>Meaning</th></tr>
+    <tr><td>Stripe Checkout</td><td>Stripe's hosted payment page; the user types their card there, not on our site.</td></tr>
+    <tr><td>Customer portal</td><td>Stripe's hosted page to cancel, change the card, or see invoices.</td></tr>
+    <tr><td>Webhook</td><td>A message another service sends to your server when something happens.</td></tr>
+    <tr><td>HMAC signature</td><td>A code made from the message and a shared secret; it proves who sent it and that it wasn't changed.</td></tr>
+    <tr><td>Idempotent</td><td>Doing it twice has the same effect as doing it once.</td></tr>
+    <tr><td>Test mode</td><td>Stripe's practice mode: fake cards, no real money.</td></tr>
+    <tr><td>PCI DSS</td><td>The security rules for handling card numbers; using Checkout keeps this site out of most of them.</td></tr>
+  </table>
+
+  <h3>7. Concepts to study (pick what interests you)</h3>
+  <ul>
+    <li><b>Subscriptions with Checkout:</b> <a href="https://docs.stripe.com/billing/subscriptions/build-subscriptions">Stripe: build a subscriptions integration</a></li>
+    <li><b>Webhooks done right:</b> <a href="https://docs.stripe.com/webhooks">Stripe: webhooks (signatures, retries, duplicates)</a></li>
+    <li><b>Subscription states:</b> <a href="https://docs.stripe.com/billing/subscriptions/overview">Stripe: how subscriptions work</a></li>
+    <li><b>HMAC:</b> <a href="https://en.wikipedia.org/wiki/HMAC">Wikipedia: HMAC</a></li>
+  </ul>
+
+  <h3>Next: Stage 9, launch</h3>
+  <p>Putting the site on the internet: hosting for the website, API, worker, database and file storage; HTTPS and secure cookies;
+  a daily job fetch; email (verification and forgotten passwords); monitoring and backups; a privacy policy and terms.</p>
 </section>
 
 </body>
