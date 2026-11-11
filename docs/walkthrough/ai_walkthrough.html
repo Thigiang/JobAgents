@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AI Walkthrough</title>
+<!-- Source of AI_Walkthrough.pdf. Each build stage adds a section; render with docs/walkthrough/build_pdf.sh -->
+<style>
+  @page { size: Letter; margin: 0.8in 0.85in; }
+  :root { --ink: #1f2328; --muted: #59636e; --accent: #1a5fb4; --line: #d8dee4; --soft: #f4f6f8; --tip: #eef6ee; --tip-line: #2e7d32; --warn: #fff6e5; --warn-line: #b26a00; }
+  body { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; color: var(--ink); font-size: 10.5pt; line-height: 1.5; margin: 0; }
+  h1 { font-size: 26pt; margin: 0 0 4pt; letter-spacing: -0.5px; }
+  h2 { font-size: 17pt; color: var(--accent); border-bottom: 2px solid var(--accent); padding-bottom: 4pt; margin: 0 0 10pt; }
+  h3 { font-size: 12.5pt; margin: 16pt 0 6pt; }
+  h4 { font-size: 11pt; margin: 12pt 0 4pt; }
+  p { margin: 0 0 7pt; }
+  ul, ol { margin: 0 0 8pt; padding-left: 18pt; }
+  li { margin-bottom: 3pt; }
+  code { font-family: "SF Mono", Menlo, monospace; font-size: 9pt; background: var(--soft); padding: 1px 4px; border-radius: 3px; }
+  pre { font-family: "SF Mono", Menlo, monospace; font-size: 8.8pt; background: var(--soft); border: 1px solid var(--line); border-radius: 5px; padding: 8pt 10pt; white-space: pre-wrap; margin: 4pt 0 9pt; page-break-inside: avoid; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 4pt 0 10pt; font-size: 9.6pt; page-break-inside: avoid; }
+  th, td { border: 1px solid var(--line); padding: 5pt 7pt; text-align: left; vertical-align: top; }
+  th { background: var(--soft); }
+  a { color: var(--accent); text-decoration: none; }
+  .muted { color: var(--muted); }
+  .box { border-left: 4px solid var(--accent); background: var(--soft); padding: 7pt 10pt; margin: 6pt 0 10pt; border-radius: 0 4px 4px 0; page-break-inside: avoid; }
+  .tip { border-left-color: var(--tip-line); background: var(--tip); }
+  .warn { border-left-color: var(--warn-line); background: var(--warn); }
+  .box p:last-child, .box ul:last-child { margin-bottom: 0; }
+  .cover { height: 8.6in; display: flex; flex-direction: column; justify-content: center; page-break-after: always; }
+  .cover .sub { font-size: 13pt; color: var(--muted); margin-bottom: 24pt; }
+  .stage { page-break-before: always; }
+  .toc li { margin-bottom: 5pt; }
+</style>
+</head>
+<body>
+
+<section class="cover">
+  <h1>AI Walkthrough</h1>
+  <div class="sub">Building the JobAgents website, one stage at a time</div>
+  <p>This document explains what was built at each stage of the JobAgents website, why it was built that way, and which
+  concepts are worth studying. Claude builds each stage; this walkthrough is the guided tour of the code afterwards.
+  A new section is added as each stage is finished.</p>
+  <h3>Contents</h3>
+  <ol class="toc">
+    <li>Stage 0: Setup <span class="muted">(completed November 10, 2026)</span></li>
+  </ol>
+  <h3>How each stage works</h3>
+  <ol>
+    <li><b>Build:</b> Claude builds the stage and checks that it runs on the laptop.</li>
+    <li><b>Walkthrough:</b> the files are explained in order, and any line can be asked about.</li>
+    <li><b>Study:</b> you pick the concepts from that stage you want to understand better.</li>
+  </ol>
+  <p class="muted">Project folder: <code>~/Documents/JobAgents-website</code> (git branch <code>website</code>).
+  The full build plan is in <code>docs/website-plan.md</code>.</p>
+</section>
+
+<!-- ============================================================ STAGE 0 -->
+<section class="stage" id="stage-0">
+  <h2>Stage 0: Setup</h2>
+
+  <div class="box">
+    <p><b>Goal:</b> get the project ready for building a website, without writing any website code yet.</p>
+    <p><b>Result:</b> earlier work saved in git, folders laid out for the backend and frontend, and a PostgreSQL
+    database running on the laptop inside Docker.</p>
+  </div>
+
+  <h3>1. What was done</h3>
+  <table>
+    <tr><th style="width:32%">Step</th><th>What happened</th></tr>
+    <tr><td>Saved earlier work</td><td>Commit <code>46e83c8</code>: the cost log for every Claude call and the job-closing tracker.</td></tr>
+    <tr><td>Laid out the folders</td><td>Commit <code>cd36841</code>: <code>backend/</code>, <code>frontend/</code>, <code>docs/website-plan.md</code>,
+      <code>docker-compose.yml</code> and <code>.env.example</code>.</td></tr>
+    <tr><td>Created the secret settings file</td><td>A local <code>.env</code> with a randomly generated database password. Never committed.</td></tr>
+    <tr><td>Installed and repaired Docker</td><td>Docker Desktop 4.99. An old disk file blocked it from starting; see section 5.</td></tr>
+    <tr><td>Started and tested PostgreSQL</td><td>PostgreSQL 17 reported <i>healthy</i>. A test table was created, written, read and deleted.</td></tr>
+  </table>
+
+  <h3>2. The folder layout</h3>
+<pre>JobAgents-website/
+├── jobagent/            the engine: fetching, scoring, tailoring (already existed)
+├── main.py              the command-line tool (already existed)
+├── prompts/             instructions given to Claude (already existed)
+├── backend/             FastAPI server            (filled in Stage 1)
+├── frontend/            React app                 (filled in Stage 3)
+├── docs/
+│   ├── website-plan.md  every decision and the stage plan
+│   └── walkthrough/     the source of this PDF
+├── docker-compose.yml   services the website needs locally (PostgreSQL)
+├── .env.example         settings template, committed
+└── .env                 real settings and passwords, NOT committed</pre>
+  <p><b>Why the engine doesn't move:</b> the command-line tool and the website both use <code>jobagent/</code>.
+  Keeping one copy means a fix to scoring or tailoring helps both, and nothing is written twice.</p>
+
+  <h3>3. docker-compose.yml: the database as a recipe</h3>
+  <p>Instead of installing PostgreSQL on the Mac, this file tells Docker what to run. Docker downloads a ready-made
+  PostgreSQL <b>image</b> and runs it as a <b>container</b>, a small isolated computer inside your computer.</p>
+<pre>services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  pgdata:</pre>
+  <table>
+    <tr><th style="width:26%">Line</th><th>What it means</th></tr>
+    <tr><td><code>image: postgres:17</code></td><td>Use the official PostgreSQL, version 17. The version is pinned so it doesn't change unexpectedly.</td></tr>
+    <tr><td><code>${POSTGRES_USER}</code> and others</td><td>Filled in from <code>.env</code>, so the password never appears in this file.</td></tr>
+    <tr><td><code>127.0.0.1:5432:5432</code></td><td>Opens the database on port 5432 for <b>this laptop only</b>. <code>127.0.0.1</code> means "this
+      computer," so other devices on the Wi-Fi can't reach it.</td></tr>
+    <tr><td><code>pgdata</code> volume</td><td>Where the data is stored. It survives stopping and restarting the container, so your tables aren't lost.</td></tr>
+    <tr><td><code>healthcheck</code></td><td>Every 5 seconds Docker asks PostgreSQL "are you ready?" (<code>pg_isready</code>). When it answers yes, the container shows as <i>healthy</i>.</td></tr>
+  </table>
+
+  <h3>4. .env and .env.example: keeping secrets out of the code</h3>
+  <ul>
+    <li><b><code>.env</code></b> holds the real values, including a random password. It's listed in <code>.gitignore</code>, so git
+      never saves or shares it.</li>
+    <li><b><code>.env.example</code></b> is the same list with a placeholder password. It is committed, so anyone setting up the
+      project knows which settings to fill in.</li>
+    <li>Later, your Anthropic API key and Stripe keys go in <code>.env</code> as well, never in the code.</li>
+  </ul>
+<pre>POSTGRES_USER=jobagents
+POSTGRES_PASSWORD=change-me
+POSTGRES_DB=jobagents
+DATABASE_URL=postgresql+psycopg://jobagents:change-me@localhost:5432/jobagents</pre>
+  <p><code>DATABASE_URL</code> is the one-line address the backend will use in Stage 1. It reads as:
+  <i>driver</i> :// <i>user</i> : <i>password</i> @ <i>host</i> : <i>port</i> / <i>database name</i>.</p>
+
+  <h3>5. Troubleshooting story: Docker wouldn't start</h3>
+  <div class="box warn">
+    <p><b>Error:</b> <code>cannot resize ".../Docker.raw" ... permission denied</code></p>
+  </div>
+  <ol>
+    <li><b>Look at the file the error names.</b> <code>ls -l</code> showed <code>Docker.raw</code> was owned by <code>root</code>
+      (the administrator account), while every other file belonged to <code>gabati</code>.</li>
+    <li><b>Understand why it matters.</b> Docker runs as you. macOS doesn't let your account change a file owned by
+      <code>root</code>, so Docker couldn't resize its own disk and crashed.</li>
+    <li><b>Find the origin.</b> The file dated from September 28, 2025, left over from an earlier Docker install. The new install reused it.</li>
+    <li><b>Why clicking Docker did nothing.</b> The window closed after the crash, but three background processes
+      (<code>com.docker.backend</code>) stayed stuck. Stopping them fully closed Docker.</li>
+    <li><b>Fix.</b> The old disk was moved to the Trash (not deleted, so it can be recovered). Docker then created a fresh disk
+      owned by you, and started in seconds.</li>
+  </ol>
+  <div class="box tip">
+    <p><b>Lesson:</b> read the error for the file or path it names, then check that file's <b>owner</b> and <b>permissions</b>.
+    "Permission denied" almost always means the wrong user owns something.</p>
+  </div>
+
+  <h3>6. Commands worth knowing</h3>
+  <table>
+    <tr><th style="width:40%">Command</th><th>What it does</th></tr>
+    <tr><td><code>docker compose up -d</code></td><td>Start the database in the background (<code>-d</code> = detached).</td></tr>
+    <tr><td><code>docker compose down</code></td><td>Stop it. Data in the volume is kept.</td></tr>
+    <tr><td><code>docker compose ps</code></td><td>Show whether it's running and healthy.</td></tr>
+    <tr><td><code>docker compose logs db</code></td><td>Show the database's messages, useful when something fails.</td></tr>
+    <tr><td><code>git log --oneline</code></td><td>List the saved commits.</td></tr>
+    <tr><td><code>ls -l &lt;file&gt;</code></td><td>Show a file's owner and permissions.</td></tr>
+  </table>
+  <p class="muted">Run these from the project folder. They need Docker Desktop to be open.</p>
+
+  <h3>7. Words used in this stage</h3>
+  <table>
+    <tr><th style="width:22%">Term</th><th>Meaning</th></tr>
+    <tr><td>Image</td><td>A ready-made package of software, like an installer. <code>postgres:17</code> is one.</td></tr>
+    <tr><td>Container</td><td>A running copy of an image, isolated from the rest of the Mac.</td></tr>
+    <tr><td>Volume</td><td>Storage that outlives the container, where the database keeps its data.</td></tr>
+    <tr><td>Port</td><td>A numbered door on a computer that a program listens on. PostgreSQL uses 5432.</td></tr>
+    <tr><td>Environment variable</td><td>A setting given to a program from outside its code, such as a password from <code>.env</code>.</td></tr>
+    <tr><td>Commit</td><td>A saved snapshot of the project in git, with a message saying what changed.</td></tr>
+    <tr><td>Branch</td><td>A separate line of work. The website is built on <code>website</code>; <code>main</code> holds the working CLI.</td></tr>
+    <tr><td>root</td><td>The Mac's all-powerful administrator account. Files it owns can't be changed by normal users.</td></tr>
+  </table>
+
+  <h3>8. Concepts to study (pick what interests you)</h3>
+  <ul>
+    <li><b>Docker images, containers and volumes:</b> <a href="https://docs.docker.com/get-started/">docs.docker.com/get-started</a></li>
+    <li><b>Secrets and settings in environment variables:</b> <a href="https://12factor.net/config">12factor.net/config</a></li>
+    <li><b>Git commits and branches:</b> <a href="https://learngitbranching.js.org/">learngitbranching.js.org</a></li>
+    <li><b>File permissions on macOS and Linux:</b> <a href="https://missing.csail.mit.edu/2020/course-shell/">missing.csail.mit.edu: the shell</a></li>
+  </ul>
+
+  <h3>Next: Stage 1, backend and database</h3>
+  <p>A FastAPI server and the real PostgreSQL tables (users, jobs, postings, matches, resumes, costs), plus an automatic
+  page in the browser for trying the API.</p>
+</section>
+
+</body>
+</html>
