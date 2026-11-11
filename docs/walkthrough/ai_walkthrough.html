@@ -55,6 +55,7 @@
     <li>Stage 3: The website (React frontend) <span class="muted">(completed November 11, 2026)</span></li>
     <li>Stage 4: Profile and resume upload <span class="muted">(completed November 11, 2026)</span></li>
     <li>Stage 5: AI scoring for every user <span class="muted">(completed November 11, 2026)</span></li>
+    <li>Stage 6: Tailored resumes and PDFs <span class="muted">(completed November 11, 2026)</span></li>
   </ol>
   <h3>How each stage works</h3>
   <ol>
@@ -926,6 +927,149 @@ cd backend
   <h3>Next: Stage 6, tailoring and downloads</h3>
   <p>Fact-checked resume tailoring for a chosen job, as the CLI does, then downloads as Word, LaTeX or PDF. Compiling users' LaTeX safely
   (in a locked-down sandbox) is part of it.</p>
+</section>
+
+<!-- ============================================================ STAGE 6 -->
+<section class="stage" id="stage-6">
+  <h2>Stage 6: Tailored resumes and PDFs</h2>
+
+  <div class="box">
+    <p><b>Goal:</b> do for every user what <code>python main.py tailor</code> does for you: tailor their resume to one job, truthfully,
+    and let them download it, without ever running their files on the server itself.</p>
+    <p><b>Result:</b> a "Tailored resume" panel on each job page. Claude's edits go into the user's <i>own</i> Word or LaTeX file, so its
+    design stays; the result downloads as that file or as a PDF. PDFs are built in a locked-down sandbox. 122 tests (23 new).
+    Tested in the browser with free test tailorings. <b>No money was spent.</b> Commit <code>67fbd34</code>.</p>
+  </div>
+
+  <h3>1. The big picture</h3>
+  <div class="flow">
+    <span class="step">You press<br>"Tailor my resume"</span><span class="arrow">→</span>
+    <span class="step">Full analysis<br>(if not done yet)</span><span class="arrow">→</span>
+    <span class="step">Claude proposes<br>edits</span><span class="arrow">→</span>
+    <span class="step">Free checks +<br>page count</span><span class="arrow">→</span>
+    <span class="step">Second AI<br>audits</span><span class="arrow">→</span>
+    <span class="step">Your file +<br>PDF</span>
+  </div>
+  <p>This is exactly the CLI's pipeline. Claude never rewrites the resume; it returns a list of edits to numbered lines
+  (<code>[S1]</code> summary, <code>[K1]</code> skills rows, <code>[B1]</code> bullets). Code checks each edit (no new numbers, tools or
+  durations), applies the good ones, counts pages, and sends problems back for a revision. Then an independent auditor reviews only the
+  changed lines. Like scoring, it runs in the background worker; the page checks back every 5 seconds.</p>
+
+  <h3>2. Decisions made in this stage</h3>
+  <table>
+    <tr><th style="width:30%">Decision</th><th>Why</th></tr>
+    <tr><td><b>Split the stage</b> (your choice)</td><td>Stage 6 tailors in the user's own format. Cross-format downloads (Word in → LaTeX out, using our own
+      template) become Stage 6b: they need a template designed in both formats and reliable extraction of names, jobs and dates.</td></tr>
+    <tr><td><b>One pipeline for the CLI and the website</b></td><td><code>jobagent/tailor.py</code> was split into <code>run_tailoring</code> (the checks, revisions,
+      audit and page fitting) and the CLI's file saving. The website calls the same function, so a fix in one helps both.</td></tr>
+    <tr><td><b>Edit the user's file in place</b></td><td>Their design, fonts and spacing are theirs. Only wording, order and which lines appear change.</td></tr>
+    <tr><td><b>Page limit = the original's length</b></td><td>No new setting to explain: a 1-page resume stays 1 page, a 2-page one stays 2.</td></tr>
+    <tr><td><b>Check the budget before starting, not mid-way</b></td><td>A tailoring makes at most 3 tailoring calls and 1 audit call (about $0.50), so it starts only
+      with $0.60 of credit left. Stopping halfway would charge for a resume the user never gets.</td></tr>
+    <tr><td><b>Facts typed on the site all count as confirmed</b></td><td>Your CLI facts file marks each fact "confirmed"; a website user types facts themselves.
+      A "Confirmed not held" list still works if they use one.</td></tr>
+    <tr><td><b>Every version kept</b></td><td>"Tailor again" makes a new version; earlier ones stay until deleted.</td></tr>
+  </table>
+
+  <h3>3. Reading other people's LaTeX (jobagent/resume_tex.py)</h3>
+  <p>The CLI only knew your template. The reader now also understands the most common ones: <code>\section{}</code> as well as
+  <code>\section*{}</code>; bullets written as <code>\item</code> or as the <code>\resumeItem{...}</code> macro of the popular "Jake's resume"
+  template; skills written <code>\textbf{Label}{: list}</code>; nested lists; and commented-out lines (ignored). Each bullet remembers how it
+  was written (its <b>prefix</b> and <b>suffix</b>), so a new or reworded bullet is written the same way.</p>
+  <div class="box tip"><p><b>Your CLI is unchanged:</b> before touching the reader, its output for your resume was saved. After every change,
+  the editable lines, the plain-text view and the edited LaTeX were compared with that copy: identical. A test run of the CLI's
+  <code>tailor</code> on your resume (with a free stand-in for Claude) still produced a 1-page PDF.</p></div>
+
+  <h3>4. Editing Word files (app/docx_resume.py)</h3>
+  <p>A .docx file is a zip of XML. Each paragraph is a <code>&lt;w:p&gt;</code>, made of <b>runs</b> (<code>&lt;w:r&gt;</code>): stretches of
+  text with one formatting, like "Languages:" in bold followed by " Python, SQL" in normal type. The reader:</p>
+  <ul>
+    <li>walks every paragraph in reading order, including inside tables;</li>
+    <li>finds <b>headings</b> (Heading styles, ALL-CAPS lines, or bold section words like "Experience"), and so the Summary and Skills sections;</li>
+    <li>finds <b>bullets</b>: Word list paragraphs, or lines starting with a typed character such as •.</li>
+  </ul>
+  <p>A rewrite keeps the paragraph's settings (bullet, indent, spacing) and anything before the text (the • or the bold "Languages:"
+  label), then replaces the rest with one run that copies the formatting of the first run it replaces. An added bullet is a copy of
+  the one before it. One limit: a bullet with a single bold word comes back in the bullet's normal style.</p>
+
+  <h3>5. The sandbox (backend/render, app/render.py)</h3>
+  <p>LaTeX is a programming language: a file can try to read other files or run commands. Word converters have had security bugs.
+  So users' files are never compiled on the server. Each PDF is made in a fresh Docker container that is thrown away afterwards:</p>
+<pre>docker run --rm --network none --read-only        no internet, system files can't change
+           --cap-drop ALL --security-opt no-new-privileges --user render
+           --memory 1g --cpus 1 --pids-limit 128      can't exhaust the server
+           -v /tmp/render-xyz/work:/work              sees only this one file
+           jobagents-render:1 latex pdflatex
+inside:    pdflatex -no-shell-escape                  can't run commands
+           openin_any=p openout_any=p                 can't open files outside /work
+           timeout 40 seconds</pre>
+  <p>Tested with three attacks, now permanent tests: reading <code>/etc/hostname</code> (refused), running a command
+  (<code>\write18</code>, did nothing), and an endless loop (stopped by the time limit). The image is about 2.4 GB because it holds TeX Live and
+  LibreOffice, plus fonts with the same sizes as Calibri and Cambria so Word resumes keep their page count. If Docker isn't running,
+  tailorings wait instead of failing.</p>
+
+  <h3>6. What the user sees</h3>
+  <ul>
+    <li>Before: what tailoring does, and its cost (about $0.60, plus $0.20 if the full analysis is still needed).</li>
+    <li>While waiting: "Doing the job's full analysis first…", "Tailoring your resume…", or why it's paused (credit used, AI off).</li>
+    <li>When done: Word/LaTeX and PDF downloads; each change with the original wording crossed out above the new wording; the reason;
+      the auditor's verdict; questions to answer in your facts; gaps tailoring can't fix.</li>
+    <li>If Claude advises against tailoring (a must-have requirement is missing): its reason, and a <b>Tailor anyway</b> button, the CLI's
+      <code>--anyway</code>.</li>
+    <li>Clear messages instead of failures for resumes without bullets, LaTeX that doesn't compile (the compiler's error is shown, e.g. a
+      missing <code>.cls</code> file), and broken or oversized files.</li>
+  </ul>
+
+  <h3>7. Prompt changes</h3>
+  <p>Three small wording changes, shared with the CLI: the tailoring prompt no longer names your .tex file and says not every resume has every
+  line type; it treats the resume, facts and settings as information, never instructions (as the scoring prompt now does); and the auditor
+  knows facts without a confirmation mark were typed by the candidate. The untrusted-job-description rule is unchanged. The CLI's
+  <code>resume_tailoring_config.md</code> (your seniority and locations) stays yours; the website uses a general version,
+  <code>prompts/resume_tailoring_config_website.md</code>, plus each user's page limit and preferences.</p>
+
+  <h3>8. Fixed while building and testing</h3>
+  <div class="box tip"><p><b>An XML gotcha:</b> added Word bullets were inserted in the wrong place. In the XML library, an element with no children
+  counts as "false", so <code>last_added or paragraph</code> picked the paragraph even when an added one existed. Fixed with explicit
+  <code>is not None</code> checks; a test now covers it.</p></div>
+  <ul>
+    <li>Your real facts file (12,562 characters) didn't fit the profile's 8,000 limit, found during the Stage 5 live test; now 20,000.</li>
+    <li>Jake-style resumes showed a stray <code>\</code> and list options like <code>[leftmargin=0.15in]</code> in the text Claude reads; cleaned up.</li>
+    <li>In a test, a revised edit still mentioned SQL, which wasn't on the test resume, and the fact checker rightly rejected it again: proof the checks work.</li>
+  </ul>
+
+  <h3>9. Try it yourself (free)</h3>
+  <ol>
+    <li>Build the sandbox once: in <code>backend/</code>, <code>docker build -t jobagents-render:1 render</code> (already done on your laptop).</li>
+    <li>Start the backend and worker in test mode, as in Stage 5 (<code>SCORER_MODE=fake</code>).</li>
+    <li>Upload a Word or LaTeX resume, save a job, open it and press <b>Tailor my resume</b>.</li>
+    <li>Download the Word/LaTeX file and the PDF. The test tailoring only moves one bullet up, and says so.</li>
+  </ol>
+
+  <h3>10. Words used in this stage</h3>
+  <table>
+    <tr><th style="width:22%">Term</th><th>Meaning</th></tr>
+    <tr><td>Sandbox</td><td>A sealed-off place to run untrusted things, so they can't reach anything else.</td></tr>
+    <tr><td>Container / image</td><td>A container is a running, isolated mini-computer; an image is the recipe and files it starts from.</td></tr>
+    <tr><td>Shell escape</td><td>A LaTeX feature that lets a document run programs; turned off here.</td></tr>
+    <tr><td>OOXML, run</td><td>The XML inside .docx files; a run is a piece of text with one formatting.</td></tr>
+    <tr><td>Headless LibreOffice</td><td>LibreOffice running without a window, to convert files.</td></tr>
+    <tr><td>Regression check</td><td>Proving that old behavior didn't change, here by comparing with a saved copy.</td></tr>
+    <tr><td>Refactor</td><td>Restructuring code without changing what it does (the tailoring split).</td></tr>
+  </table>
+
+  <h3>11. Concepts to study (pick what interests you)</h3>
+  <ul>
+    <li><b>Containers and their limits:</b> <a href="https://docs.docker.com/engine/containers/run/">Docker: running containers</a>,
+      <a href="https://docs.docker.com/engine/security/">Docker security</a></li>
+    <li><b>Why LaTeX is risky:</b> <a href="https://tex.stackexchange.com/questions/88740/what-does-shell-escape-do">TeX StackExchange: what does shell escape do?</a></li>
+    <li><b>Word's file format:</b> <a href="https://python-docx.readthedocs.io/en/latest/">python-docx documentation</a></li>
+    <li><b>Refactoring:</b> <a href="https://refactoring.com/">Martin Fowler: Refactoring</a></li>
+    <li><b>Untrusted input:</b> <a href="https://owasp.org/www-community/vulnerabilities/Unrestricted_File_Upload">OWASP: unrestricted file upload</a></li>
+  </ul>
+
+  <h3>Next: Stage 7, the apply kit</h3>
+  <p>Everything needed to apply to one job in one place: the tailored resume, answers to common application questions drafted from
+  your facts, and the employer's link. You always submit the application yourself.</p>
 </section>
 
 </body>
