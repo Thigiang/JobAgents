@@ -10,7 +10,7 @@
   body { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; color: var(--ink); font-size: 10.5pt; line-height: 1.5; margin: 0; }
   h1 { font-size: 26pt; margin: 0 0 4pt; letter-spacing: -0.5px; }
   h2 { font-size: 17pt; color: var(--accent); border-bottom: 2px solid var(--accent); padding-bottom: 4pt; margin: 0 0 10pt; }
-  h3 { font-size: 12.5pt; margin: 16pt 0 6pt; }
+  h3 { font-size: 12.5pt; margin: 16pt 0 6pt; break-after: avoid; page-break-after: avoid; }
   h4 { font-size: 11pt; margin: 12pt 0 4pt; }
   p { margin: 0 0 7pt; }
   ul, ol { margin: 0 0 8pt; padding-left: 18pt; }
@@ -31,6 +31,9 @@
   .cover .sub { font-size: 13pt; color: var(--muted); margin-bottom: 24pt; }
   .stage { page-break-before: always; }
   .toc li { margin-bottom: 5pt; }
+  .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 4pt; margin: 6pt 0 10pt; font-size: 9pt; page-break-inside: avoid; }
+  .flow span.step { border: 1px solid var(--accent); border-radius: 4px; padding: 3pt 6pt; background: #fff; text-align: center; }
+  .flow span.arrow { color: var(--muted); }
 </style>
 </head>
 <body>
@@ -194,6 +197,195 @@ DATABASE_URL=postgresql+psycopg://jobagents:change-me@localhost:5432/jobagents</
   <h3>Next: Stage 1, backend and database</h3>
   <p>A FastAPI server and the real PostgreSQL tables (users, jobs, postings, matches, resumes, costs), plus an automatic
   page in the browser for trying the API.</p>
+</section>
+
+<!-- ============================================================ STAGE 1 -->
+<section class="stage" id="stage-1">
+  <h2>Stage 1: Backend and database</h2>
+
+  <div class="box">
+    <p><b>Goal:</b> a server that keeps one shared database of jobs from every board and answers questions about it.</p>
+    <p><b>Result:</b> six PostgreSQL tables, a fetch that filled them with 5,791 real postings from 126 boards, a
+    read-only API with a documentation page you can click through, and 16 passing tests.
+    Commit <code>ff95398</code>.</p>
+  </div>
+
+  <h3>1. The big picture: what happens when someone asks for jobs</h3>
+  <div class="flow">
+    <span class="step">Browser asks<br><code>GET /api/jobs?q=data</code></span><span class="arrow">→</span>
+    <span class="step">FastAPI picks the<br>matching route</span><span class="arrow">→</span>
+    <span class="step">Route builds a query<br>with SQLAlchemy</span><span class="arrow">→</span>
+    <span class="step">PostgreSQL<br>finds the rows</span><span class="arrow">→</span>
+    <span class="step">Schema picks the fields<br>and makes JSON</span><span class="arrow">→</span>
+    <span class="step">Browser gets<br>the answer</span>
+  </div>
+  <p>Filling the database is a separate job: the <b>fetch</b> command visits every board, saves what it finds, and marks
+  postings that disappeared as closed. The API only reads.</p>
+
+  <h3>2. Decisions made in this stage</h3>
+  <table>
+    <tr><th style="width:30%">Decision</th><th>Why</th></tr>
+    <tr><td><b>Store every posting</b>, not only matches</td><td>Each user has different filters, so the site can't know in advance
+      which postings matter. Filters run when a user looks. It also gives far more data for measuring how long postings stay open.</td></tr>
+    <tr><td><b>21-day cutoff applied when reading</b>, not when saving</td><td>Old postings stay in the database for the
+      closing-time analysis, but job lists hide them. The number lives in one setting, so it's easy to change later.</td></tr>
+    <tr><td><b>Shared tables vs. per-user tables</b></td><td><code>boards</code> and <code>jobs</code> are the same for everyone.
+      Anything personal (<code>users</code>, <code>job_matches</code>, <code>resumes</code>, <code>api_calls</code>) points to a user.</td></tr>
+    <tr><td><b>Workday is searched by title</b></td><td>Workday boards hold thousands of postings. The fetch only downloads titles in
+      the site's field (data, analytics, ML, health data), but doesn't filter seniority or location: those are each user's choice.</td></tr>
+    <tr><td><b>No user endpoints yet</b></td><td>Without logins, any user endpoint would be open to anyone. Stage 2 adds accounts first.</td></tr>
+  </table>
+
+  <h3>3. The tables (app/models.py)</h3>
+<pre>boards ──< jobs ──< job_matches >── users ──< resumes
+                                         └──< api_calls
+(──< means "one to many": one board has many jobs, one user has many matches)</pre>
+  <table>
+    <tr><th style="width:18%">Table</th><th>One row is…</th><th style="width:38%">Key columns</th></tr>
+    <tr><td><code>boards</code></td><td>a company's job board</td><td>source, slug, full_listing, last_fetched_at, last_error</td></tr>
+    <tr><td><code>jobs</code></td><td>one posting (shared)</td><td>id, title, company, location, description, posted_at, first_seen, last_seen, closed_at</td></tr>
+    <tr><td><code>users</code></td><td>an account</td><td>email (unique), password_hash (Stage 2), plan (free/paid)</td></tr>
+    <tr><td><code>job_matches</code></td><td>one user's progress on one job</td><td>status, score, verdict, analysis, tailoring (JSON)</td></tr>
+    <tr><td><code>resumes</code></td><td>an uploaded resume</td><td>format (docx/latex), storage_key</td></tr>
+    <tr><td><code>api_calls</code></td><td>one paid Claude call</td><td>step, model, tokens, cost_usd</td></tr>
+  </table>
+  <p>Each table is a Python class, and each column is an attribute:</p>
+<pre>class Job(Base):
+    __tablename__ = "jobs"
+    id: Mapped[str] = mapped_column(String(300), primary_key=True)
+    board_id: Mapped[int] = mapped_column(ForeignKey("boards.id", ondelete="CASCADE"), index=True)
+    posted_at: Mapped[date | None] = mapped_column(Date)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))</pre>
+  <ul>
+    <li><code>Mapped[date | None]</code>: the <code>| None</code> means the column may be empty (some boards give no date).</li>
+    <li><code>ForeignKey("boards.id")</code>: every job must belong to a real board. <code>ondelete="CASCADE"</code>: deleting a board deletes its jobs.</li>
+    <li><code>index=True</code>: PostgreSQL keeps a lookup table so "jobs of board 12" is fast, like a book's index.</li>
+    <li>Rules are enforced by the database itself, e.g. <code>job_matches.status</code> must be one of a known list, and a user
+      can have only one match per job (<code>UniqueConstraint("user_id", "job_id")</code>).</li>
+  </ul>
+
+  <h3>4. Migrations (backend/migrations/)</h3>
+  <p>The database doesn't read <code>models.py</code>. <b>Alembic</b> compares the classes with the real database and writes the SQL to
+  bring it up to date, saved as a numbered file (<code>0001_initial_tables.py</code>). Each change to the tables gets its own file, so the
+  database has a version history, much like git for its structure.</p>
+<pre>.venv/bin/alembic revision --autogenerate -m "add phone to users"   # write the change
+.venv/bin/alembic upgrade head                                      # apply it</pre>
+  <p>The database password is not in <code>alembic.ini</code>. <code>migrations/env.py</code> reads it from <code>.env</code>.</p>
+
+  <h3>5. Settings and the connection (config.py, db.py)</h3>
+<pre>class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=PROJECT_ROOT / ".env")
+    database_url: str
+    job_max_age_days: int = 21</pre>
+  <p><code>pydantic-settings</code> reads <code>.env</code> and checks types: if <code>DATABASE_URL</code> were missing, the app would refuse to
+  start with a clear error, instead of failing later.</p>
+<pre>def get_db():
+    with SessionLocal() as session:
+        yield session</pre>
+  <p>A <b>session</b> is one conversation with the database. Each request gets its own and it is closed automatically afterwards,
+  even if something goes wrong. Routes ask for it with <code>db: Session = Depends(get_db)</code>; FastAPI calls this
+  <b>dependency injection</b>: the route says what it needs, and FastAPI provides it.</p>
+
+  <h3>6. The shared fetch (fetching.py)</h3>
+  <p>The core is <code>record_listing</code>, run once per board:</p>
+  <ol>
+    <li>Load the board's postings already in the database.</li>
+    <li>For each posting the board returned: <b>new</b> → insert it; <b>known</b> → refresh title, location and description, set
+      <code>last_seen</code>; <b>was closed</b> → reopen it.</li>
+    <li>If the board lists everything (Greenhouse, Lever, Ashby) and returned at least one posting, every known posting that's
+      missing gets <code>closed_at</code> = now.</li>
+  </ol>
+  <p>Three safety rules: an <b>empty</b> listing closes nothing (more likely a glitch than every job closing); <b>Workday</b> never closes
+  by absence; and each board is <b>saved on its own</b>, so a board that errors is recorded in <code>last_error</code> and the rest carry on.</p>
+  <p>The fetchers themselves are the CLI's (<code>jobagent/sources.py</code>), imported unchanged. <code>app/__init__.py</code> adds the project
+  folder to Python's import path to make that possible.</p>
+
+  <h3>7. The API (routes_jobs.py, schemas.py, main.py)</h3>
+  <table>
+    <tr><th style="width:30%">Endpoint</th><th>Returns</th></tr>
+    <tr><td><code>GET /api/jobs</code></td><td>A page of jobs. Options: <code>q</code> (all words must appear in title or company), <code>location</code>,
+      <code>company</code>, <code>source</code>, <code>max_age_days</code>, <code>include_closed</code>, <code>limit</code>, <code>offset</code>.</td></tr>
+    <tr><td><code>GET /api/jobs/{id}</code></td><td>One job with its full description, or 404 if it doesn't exist.</td></tr>
+    <tr><td><code>GET /api/boards</code></td><td>Every board, when it was last fetched, any error, and how many open jobs it has.</td></tr>
+    <tr><td><code>GET /api/stats</code></td><td>Totals: boards, open/closed jobs, jobs inside the 21-day window.</td></tr>
+    <tr><td><code>GET /api/health</code></td><td><code>{"status":"ok","database":"ok"}</code> when the server can reach the database.</td></tr>
+  </table>
+<pre>@router.get("/jobs", response_model=JobPage)
+def list_jobs(q: str | None = Query(None, ...), limit: int = Query(20, ge=1, le=100), ...):</pre>
+  <ul>
+    <li>Each function argument becomes a <b>query parameter</b> in the URL (<code>?q=data&amp;limit=20</code>).</li>
+    <li><code>ge=1, le=100</code>: FastAPI rejects <code>limit=1000</code> with error <b>422</b> before the code even runs.</li>
+    <li><code>response_model=JobPage</code>: the answer is checked against the schema in <code>schemas.py</code>. Only fields listed there are sent,
+      so a column added to the table later can't leak out by accident.</li>
+    <li><b>Pagination</b>: <code>total</code> says how many jobs match overall; <code>limit</code> and <code>offset</code> pick which slice to return.</li>
+    <li>Searching uses <code>ILIKE</code> (case-insensitive match) through SQLAlchemy, which inserts the user's text safely. Building SQL by
+      pasting text together is how <b>SQL injection</b> attacks happen; this code never does that.</li>
+  </ul>
+
+  <h3>8. Tests (backend/tests/)</h3>
+  <ul>
+    <li>They run against a <b>separate database</b>, <code>jobagents_test</code>. A check refuses to run if it ever points at the real one.</li>
+    <li>Before the tests, the real migrations build the tables from scratch, which also proves the migrations work.</li>
+    <li>Every test starts with empty tables (a <b>fixture</b> does this), so tests can't affect each other.</li>
+    <li>Fake fetchers replace the job boards, so tests use no network and run in under a second.</li>
+    <li>What's checked: postings added, refreshed, closed and reopened; empty listings and Workday never close anything; a broken
+      board doesn't stop the others; search words, filters, the 21-day cutoff, pagination, 404s and 422s.</li>
+  </ul>
+
+  <h3>9. The first real fetch</h3>
+  <table>
+    <tr><th>Boards</th><th>Postings stored</th><th>Posted in the last 21 days</th><th>Failed boards</th><th>Time</th></tr>
+    <tr><td>126</td><td>5,791</td><td>1,387</td><td>0</td><td>about 13 minutes</td></tr>
+  </table>
+  <p>Greenhouse, Lever and Ashby took about a minute in all. Workday took most of the time, because each description is a separate
+  request with a 1-second pause, so the site doesn't overload their servers.</p>
+
+  <h3>10. Try it yourself</h3>
+<pre>cd ~/Documents/JobAgents-website
+docker compose up -d                       # the database (Docker Desktop must be open)
+cd backend
+.venv/bin/uvicorn app.main:app --reload    # the API</pre>
+  <p>Open <code>http://127.0.0.1:8000</code>. It goes to the docs page. Click <b>GET /api/jobs</b> → <b>Try it out</b>, type
+  <code>data analyst</code> in <code>q</code>, and press <b>Execute</b>. The page shows the exact URL it called and the JSON answer.
+  Press <b>Ctrl+C</b> in the terminal to stop the server.</p>
+  <table>
+    <tr><th style="width:44%">Command (from <code>backend/</code>)</th><th>What it does</th></tr>
+    <tr><td><code>.venv/bin/python -m app.cli fetch</code></td><td>Fetch every board again (free).</td></tr>
+    <tr><td><code>.venv/bin/pytest</code></td><td>Run the tests.</td></tr>
+    <tr><td><code>.venv/bin/alembic upgrade head</code></td><td>Bring the tables up to date.</td></tr>
+  </table>
+
+  <h3>11. Words used in this stage</h3>
+  <table>
+    <tr><th style="width:22%">Term</th><th>Meaning</th></tr>
+    <tr><td>API</td><td>A set of URLs a program can call to get or change data. Ours answers in JSON.</td></tr>
+    <tr><td>Endpoint / route</td><td>One of those URLs, plus the code that answers it.</td></tr>
+    <tr><td>JSON</td><td>A text format for data: <code>{"title": "Data Analyst", "score": 80}</code>.</td></tr>
+    <tr><td>ORM (SQLAlchemy)</td><td>Lets Python classes stand in for tables, so you write Python instead of raw SQL.</td></tr>
+    <tr><td>Migration</td><td>A saved, numbered change to the database's structure.</td></tr>
+    <tr><td>Session</td><td>One conversation with the database; changes are saved with <code>commit</code>.</td></tr>
+    <tr><td>Primary / foreign key</td><td>A row's unique id / a column that must match another table's id.</td></tr>
+    <tr><td>Index</td><td>A lookup structure that makes searching a column fast.</td></tr>
+    <tr><td>JSONB</td><td>A PostgreSQL column that stores JSON, used for Claude's scoring results.</td></tr>
+    <tr><td>Status 200 / 404 / 422</td><td>OK / not found / the request's parameters were invalid.</td></tr>
+    <tr><td>Fixture</td><td>A test helper that sets things up (or cleans up) for each test.</td></tr>
+    <tr><td>Virtual environment (.venv)</td><td>A private folder of Python packages for one project.</td></tr>
+  </table>
+
+  <h3>12. Concepts to study (pick what interests you)</h3>
+  <ul>
+    <li><b>FastAPI basics, query parameters, dependencies:</b> <a href="https://fastapi.tiangolo.com/tutorial/">fastapi.tiangolo.com/tutorial</a>
+      (sections "Query Parameters," "Dependencies," "SQL Databases")</li>
+    <li><b>SQLAlchemy 2.0 ORM:</b> <a href="https://docs.sqlalchemy.org/en/20/tutorial/">docs.sqlalchemy.org/en/20/tutorial</a></li>
+    <li><b>Alembic migrations:</b> <a href="https://alembic.sqlalchemy.org/en/latest/tutorial.html">alembic.sqlalchemy.org tutorial</a></li>
+    <li><b>Designing tables and relationships:</b> <a href="https://www.postgresql.org/docs/current/tutorial.html">PostgreSQL tutorial</a> (part II)</li>
+    <li><b>HTTP methods and status codes:</b> <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Overview">MDN: HTTP overview</a></li>
+    <li><b>pytest and fixtures:</b> <a href="https://docs.pytest.org/en/stable/getting-started.html">docs.pytest.org</a></li>
+    <li><b>SQL injection:</b> <a href="https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html">OWASP cheat sheet</a></li>
+  </ul>
+
+  <h3>Next: Stage 2, accounts and security</h3>
+  <p>Sign up, log in and log out, with passwords stored safely, and tests proving each user can only ever see their own data.</p>
 </section>
 
 </body>
