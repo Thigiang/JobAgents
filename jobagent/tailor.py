@@ -14,7 +14,7 @@ Flow for one job (it must have a FULL analysis):
 
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -22,10 +22,8 @@ import anthropic
 from pydantic import BaseModel, Field
 
 from . import factcheck, resume_tex
+from .costs import Usage
 from .sources import strip_boilerplate
-
-# $ per million tokens: input, output, cache write (5 min), cache read. Used for the cost estimate only.
-PRICES = {"claude-opus-5-5": (4.00, 20.00, 5.00, 0.20), "claude-sonnet-5-5": (2.00, 10.00, 2.50, 0.20)}
 
 
 # ---------------------------------------------------------------- what Claude returns
@@ -80,25 +78,6 @@ class AuditResult(BaseModel):
 
 
 # ---------------------------------------------------------------- API calls
-
-@dataclass
-class Usage:
-    model: str
-    tokens: dict = field(default_factory=lambda: {"in": 0, "out": 0, "cache_write": 0, "cache_read": 0})
-
-    def add(self, u):
-        self.tokens["in"] += u.input_tokens
-        self.tokens["out"] += u.output_tokens
-        self.tokens["cache_write"] += u.cache_creation_input_tokens or 0
-        self.tokens["cache_read"] += u.cache_read_input_tokens or 0
-
-    def cost(self) -> float | None:
-        p = PRICES.get(self.model)
-        if not p:
-            return None
-        t = self.tokens
-        return (t["in"] * p[0] + t["out"] * p[1] + t["cache_write"] * p[2] + t["cache_read"] * p[3]) / 1e6
-
 
 class Refused(Exception):
     pass

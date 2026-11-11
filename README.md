@@ -40,10 +40,12 @@ export ANTHROPIC_API_KEY=...        # or run `ant auth login`
 .venv/bin/python main.py tailor <id> --anyway   # apply despite a missing requirement (e.g. years); stays truthful
 .venv/bin/python main.py apply <id>       # open the form, fill basics + attach resume; YOU submit (free)
 .venv/bin/python main.py applied <id>     # mark a job you applied to outside the tool
-.venv/bin/python main.py status           # counts per stage, jobs ready to apply, jobs applied
+.venv/bin/python main.py status           # counts per stage, jobs ready to apply, jobs applied, Claude costs so far
 ```
 
-Fetching is free and deduplicated. It also reads each posting and skips, for free, jobs that require more years than `max_years_required` or a PhD with no alternative; it prints what it skipped and why, and marks already-queued jobs that no longer pass as `filtered`. Only `score`/`run`, `analyze` and `tailor` call the Claude API and cost money; everything else is free. Use `--limit` with `score` to try a few jobs first.
+Fetching is free and deduplicated. It also reads each posting and skips, for free, jobs that require more years than `max_years_required` or a PhD with no alternative; it prints what it skipped and why, and marks already-queued jobs that no longer pass as `filtered`. Only `score`/`run`, `analyze` and `tailor` call the Claude API and cost money; everything else is free. Use `--limit` with `score` to try a few jobs first. Every paid call is recorded with its tokens and cost (table `api_calls` in `jobs.db`); `score` and `analyze` print the cost per job, and `status` shows totals and averages per step and model.
+
+Fetching also records every posting on each Greenhouse, Lever and Ashby board (table `postings`), not only the ones that match your filters, and marks a posting closed once it is missing from a later fetch. Unscored jobs whose posting closed are set aside as `closed`, so they are never paid for. Once at least 30 closed postings have a known start date, `status` estimates how long postings stay open (when half have closed and when 90% have), counting still-open postings properly (Kaplan-Meier). That estimate is meant for choosing how many days of jobs to keep. Workday boards are searched by keyword rather than listed in full, so they aren't tracked. The estimate is only as precise as how often you fetch: daily fetches give answers to within about a day.
 
 ### Adding jobs you found yourself (LinkedIn, Indeed, ...)
 

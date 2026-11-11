@@ -14,6 +14,7 @@ from typing import Literal
 import anthropic
 from pydantic import BaseModel, Field
 
+from .costs import Usage
 from .sources import strip_boilerplate
 
 # Mirrors the rubric in the prompt; passed on to the tailoring stage unchanged.
@@ -108,6 +109,8 @@ class Scorer:
             f"<MATCH_CONFIG>\n{match_config.strip()}\n</MATCH_CONFIG>\n"
         )
         self.system = [{"type": "text", "text": system_text, "cache_control": {"type": "ephemeral"}}]
+        # Tokens and cost of the most recent call, also set when the model declined (that call is billed too).
+        self.last_usage: Usage | None = None
 
     def screen(self, title, company, location, url, description) -> dict | None:
         return self._run("SCREEN", ScreenResult, 16000, title, company, location, url, description)
@@ -117,22 +120,28 @@ class Scorer:
 
     def _run(self, mode, schema, max_tokens, title, company, location, url, description) -> dict | None:
         """Returns the result as a dict, or None if the model declined the request."""
+        self.last_usage = None
         posting = (
             f"<JOB_DESCRIPTION>\nJob title: {title}\nCompany: {company}\nLocation: {location}\n"
             f"Job posting URL: {url}\n\n{strip_boilerplate(description)}\n</JOB_DESCRIPTION>\n\n"
             f"MODE: {mode}\n\nEvaluate this job description against the candidate's resume."
         )
+        # Haiku has no server-side fallback on refusal; the other current models do.
+        fallback = {} if self.model.startswith("claude-haiku") else {
+            "betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
         with self.client.beta.messages.stream(
             model=self.model,
             max_tokens=max_tokens,
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
+            **fallback,
             output_config={"effort": self.effort},
             system=self.system,
             messages=[{"role": "user", "content": posting}],
             output_format=schema,
         ) as stream:
             response = stream.get_final_message()
+        # response.model is the model that answered, which differs from self.model after a fallback.
+        self.last_usage = Usage(response.model or self.model)
+        self.last_usage.add(response.usage)
         if response.stop_reason == "refusal":
             return None
         return finalize(response.parsed_output, mode, url)

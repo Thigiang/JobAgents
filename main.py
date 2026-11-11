@@ -24,7 +24,7 @@ from pathlib import Path
 
 import anthropic
 
-from jobagent import db
+from jobagent import costs, db, lifetimes
 from jobagent.apply import application_url, open_and_fill
 from jobagent.scorer import Scorer
 from jobagent.tailor import Inputs, Refused, tailor_job
@@ -56,6 +56,11 @@ def make_scorer(cfg: dict) -> Scorer:
     return Scorer(prompt, resume, facts, profile.get("preferences", ""), scoring["model"], scoring["effort"])
 
 
+# Boards whose fetch returns every open posting, so a posting missing from a fetch has closed.
+# Workday is searched by keyword with a cap, so a missing posting may just have dropped out of the results.
+FULL_LISTING_SOURCES = ("greenhouse", "lever", "ashby")
+
+
 def cmd_fetch(cfg: dict, max_days: int | None = None):
     search = cfg.get("search", {})
     if max_days is not None:
@@ -68,6 +73,13 @@ def cmd_fetch(cfg: dict, max_days: int | None = None):
             except Exception as e:
                 print(f"  ! {source}/{slug}: {e}")
                 continue
+            closing = ""
+            if source in FULL_LISTING_SOURCES:  # the full board, before any filter: needed to tell what closed
+                if jobs:
+                    _, gone, back = db.record_board(conn, f"{source}:{slug}", jobs)
+                    closing = f", {gone} closed since last fetch" + (f", {back} reopened" if back else "")
+                else:
+                    closing = " (empty listing, so nothing was marked closed)"
             if max_days is not None:
                 jobs = [j for j in jobs if posted_within(j, max_days)]
             kept, blocked = [], []
@@ -76,7 +88,7 @@ def cmd_fetch(cfg: dict, max_days: int | None = None):
                 (blocked if reasons else kept).append((j, reasons))
             new = sum(db.insert_job(conn, j) for j, _ in kept)
             print(f"  {source}/{slug}: {len(jobs)} postings, {len(kept) + len(blocked)} match filters, "
-                  f"{len(blocked)} out of reach, {new} new")
+                  f"{len(blocked)} out of reach, {new} new{closing}")
             for j, reasons in blocked:
                 print(f"      - {j.title}: {', '.join(reasons)}")
 
@@ -91,6 +103,10 @@ def cmd_fetch(cfg: dict, max_days: int | None = None):
             if reasons:
                 db.set_status(conn, job.id, "filtered")
                 print(f"  queued job filtered out: {job.company} - {job.title}: {', '.join(reasons)}")
+
+        closed, reopened = db.sync_closed_jobs(conn)
+        if closed or reopened:
+            print(f"  Unscored jobs whose posting closed: {closed} set aside, {reopened} back in the queue.")
 
 
 def _ask(label: str, default: str = "") -> str:
@@ -163,10 +179,39 @@ def _call(fn, row):
         return None, True
 
 
-def _report(result: dict, row):
-    print(f"  {result['overall_score']:>3}  {result['recommendation']:<20} {row['company']} - {row['title']}")
+def _report(result: dict, row, cost: str):
+    print(f"  {result['overall_score']:>3}  {result['recommendation']:<20} {row['company']} - {row['title']}  ({cost})")
     for w in result["score_check_warnings"]:
         print(f"       ! {w}")
+
+
+def _score_rows(conn, scorer: Scorer, step: str, rows, save):
+    """Run SCREEN or FULL on each row, save the result and log what each call cost."""
+    fn = scorer.screen if step == "screen" else scorer.full
+    spent, calls, unknown = 0.0, 0, 0
+    for row in rows:
+        result, stop = _call(fn, row)
+        usage = scorer.last_usage  # None when the call failed before an answer came back
+        cost = usage.cost() if usage else None
+        if usage:
+            db.log_call(conn, row["id"], step, usage.model, usage.tokens, cost)
+            calls += 1
+            if cost is None:
+                unknown += 1
+            else:
+                spent += cost
+        if result is not None:
+            save(conn, row["id"], result["overall_score"], result)
+        conn.commit()  # keep progress if interrupted
+        if result is not None:
+            _report(result, row, costs.fmt(cost))
+        elif usage:
+            print(f"  ! {row['id']}: the model declined to score this job ({costs.fmt(cost)})")
+        if stop:
+            break
+    if calls:
+        extra = f", {unknown} with unknown price" if unknown else ""
+        print(f"Spent ${spent:.3f} on {calls} call(s), ${spent / max(calls - unknown, 1):.3f} each on average{extra}.")
 
 
 def cmd_score(cfg: dict, limit: int | None):
@@ -174,15 +219,7 @@ def cmd_score(cfg: dict, limit: int | None):
     with db.connect() as conn:
         pending = db.jobs_with_status(conn, "new", limit)
         print(f"Screening {len(pending)} job(s) with {cfg['scoring']['model']}...")
-        for row in pending:
-            result, stop = _call(scorer.screen, row)
-            if stop:
-                break
-            if result is None:
-                continue
-            db.save_score(conn, row["id"], result["overall_score"], result)
-            conn.commit()  # keep progress if interrupted
-            _report(result, row)
+        _score_rows(conn, scorer, "screen", pending, db.save_score)
 
 
 def cmd_analyze(cfg: dict, ids: list[str]):
@@ -195,15 +232,7 @@ def cmd_analyze(cfg: dict, ids: list[str]):
         else:
             rows = db.approved_without_analysis(conn)
         print(f"Running full analysis on {len(rows)} job(s) with {cfg['scoring']['model']}...")
-        for row in rows:
-            result, stop = _call(scorer.full, row)
-            if stop:
-                break
-            if result is None:
-                continue
-            db.save_analysis(conn, row["id"], result["overall_score"], result)
-            conn.commit()
-            _report(result, row)
+        _score_rows(conn, scorer, "full", rows, db.save_analysis)
 
 
 def cmd_tailor(cfg: dict, ids: list[str], anyway: bool = False):
@@ -244,6 +273,12 @@ def cmd_tailor(cfg: dict, ids: list[str], anyway: bool = False):
                 print(f"  ! Connection error: {e}; stopping.")
                 break
             db.save_tailoring(conn, job_id, report)
+            # A skipped job reports one flat token count; a tailored one reports tailoring and audit separately.
+            stages = report["usage"] if "tailor" in report["usage"] else {"tailor": report["usage"]}
+            for step, tokens in stages.items():
+                model = inp.audit_model if step == "audit" else inp.model
+                if any(tokens.values()):
+                    db.log_call(conn, job_id, step, model, tokens, costs.tokens_cost(model, tokens))
             conn.commit()
             cost = f"${report['cost']:.2f}" if report.get("cost") is not None else "unknown"
             if report["decision"] == "skip":
@@ -294,7 +329,8 @@ def cmd_status():
     with db.connect() as conn:
         counts = dict(conn.execute("SELECT status, COUNT(*) FROM jobs GROUP BY status").fetchall())
         print("  " + ", ".join(f"{s}: {counts[s]}" for s in
-                               ("new", "scored", "approved", "tailored", "applied", "skipped", "filtered") if s in counts))
+                               ("new", "scored", "approved", "tailored", "applied", "skipped", "filtered", "closed")
+                               if s in counts))
         for status, heading in (("tailored", "Ready to apply"), ("applied", "Applied")):
             rows = conn.execute(f"SELECT * FROM jobs WHERE status = ? ORDER BY {'applied_at' if status == 'applied' else 'first_seen'}",
                                 (status,)).fetchall()
@@ -303,6 +339,18 @@ def cmd_status():
             for r in rows:
                 when = f" on {r['applied_at'][:10]}" if r["applied_at"] else ""
                 print(f"  {r['score'] if r['score'] is not None else '-':>3}  {r['company']} - {r['title']}{when}\n       id: {r['id']}")
+        lines = lifetimes.summary_lines(db.postings_for_lifetimes(conn))
+        if lines:
+            print("\nHow long postings stay open:")
+            print("\n".join(lines))
+        summary = db.cost_summary(conn)
+        if summary:
+            print("\nClaude costs so far (recorded calls):")
+            for c in summary:
+                avg = "unknown" if c["average"] is None else f"${c['average']:.3f}"
+                note = f", {c['unknown']} with unknown price" if c["unknown"] else ""
+                print(f"  {c['step']:<7} {c['model']:<18} {c['calls']:>4} call(s)  total ${c['total'] or 0:.2f}  "
+                      f"avg {avg}  (~{c['avg_in']:.0f} tokens in, ~{c['avg_out']:.0f} out){note}")
 
 
 def cmd_list(cfg: dict, min_score: int | None):
