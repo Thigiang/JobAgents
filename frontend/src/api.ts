@@ -177,7 +177,7 @@ export type Draft = {
     claims: { claim: string; evidence: string }[];
     placeholders: { placeholder: string; what_to_write: string }[];
     limitations: string[];
-    review: { verdict: string; findings: { severity: string; issue: string }[]; action: string | null };
+    review: { verdict: string; findings: { severity: string; issue: string }[]; action: string | null; rejected_because?: string[] };
     unresolved: string[];
     words: number;
   } | null;

@@ -86,7 +86,8 @@ def _checks(answer: str, resume_text: str, facts: str, max_words: int) -> tuple[
     edit = [{"op": "add", "target_id": "-", "new_text": claims_only}]
     problems, warnings = factcheck.check_facts(edit, [], resume_text, facts)
     found = list(problems.get(1, []))
-    if word_count(answer) > max_words:
+    # A few words over isn't worth a paid revision (counts differ slightly between counters anyway).
+    if word_count(answer) > max_words + max(5, max_words // 20):
         found.append(f"the answer has {word_count(answer)} words; the limit is {max_words}")
     return found, list(warnings.get(1, []))
 
@@ -121,7 +122,8 @@ def run_draft(resume_text: str, facts: str, preferences: str, job: dict, match_s
     review_system = [{"type": "text", "cache_control": {"type": "ephemeral"}, "text": (
         f"{(PROMPTS / 'application_answer_review_prompt.md').read_text().strip()}\n\n"
         f"<ORIGINAL_RESUME>\n{resume_text.strip()}\n</ORIGINAL_RESUME>\n\n"
-        f"<VERIFIED_SUPPLEMENTAL_FACTS>\n{facts.strip()}\n</VERIFIED_SUPPLEMENTAL_FACTS>\n")}]
+        f"<VERIFIED_SUPPLEMENTAL_FACTS>\n{facts.strip()}\n</VERIFIED_SUPPLEMENTAL_FACTS>\n\n"
+        f"<CANDIDATE_PREFERENCES>\n{preferences.strip()}\n</CANDIDATE_PREFERENCES>\n")}]
     notes = problems + warnings
     review_msg = (f"<JOB_DESCRIPTION>\nJob title: {job['title']}\nCompany: {job['company']}\n\n"
                   f"{strip_boilerplate(job['description'])}\n</JOB_DESCRIPTION>\n\n<REQUEST>\n{request}\n</REQUEST>\n\n"
@@ -130,7 +132,7 @@ def run_draft(resume_text: str, facts: str, preferences: str, job: dict, match_s
                   + "</DRAFT>\n\nReview this draft.")
     review: ReviewResult = call("review", review_system, [{"role": "user", "content": review_msg}], ReviewResult).parsed_output
 
-    answer, review_action = draft.answer, None
+    answer, review_action, rejected_because = draft.answer, None, []
     serious = [f for f in review.findings if f.severity != "LOW"]
     if serious and review.revised_answer.strip():
         fixed_problems, _ = _checks(review.revised_answer, resume_text, facts, max_words)
@@ -138,6 +140,7 @@ def run_draft(resume_text: str, facts: str, preferences: str, job: dict, match_s
             answer, review_action = review.revised_answer.strip(), "revised"
         else:
             review_action = "revision_rejected"   # the reviewer's own wording failed the checks: keep the draft, show findings
+            rejected_because = fixed_problems
     final_problems, _ = _checks(answer, resume_text, facts, max_words)
     placeholders = [p.model_dump() for p in draft.placeholders if p.placeholder in answer]
     placeholders += [{"placeholder": m, "what_to_write": ""} for m in re.findall(r"\[[^\]\n]{3,200}\]", answer)
@@ -145,7 +148,7 @@ def run_draft(resume_text: str, facts: str, preferences: str, job: dict, match_s
     report = {"claims": [c.model_dump() for c in draft.claims], "placeholders": placeholders,
               "limitations": draft.limitations + review.limitations, "rounds": rounds,
               "review": {"verdict": review.overall_verdict, "findings": [f.model_dump() for f in review.findings],
-                         "action": review_action},
+                         "action": review_action, "rejected_because": rejected_because},
               "unresolved": final_problems, "words": word_count(answer)}
     return answer, report
 

@@ -72,8 +72,9 @@ class Settings(BaseSettings):
     drafting_effort: str = "medium"
     review_effort: str = "low"                # the independent reviewer of a draft
     drafting_max_revisions: int = 1           # one more round if the free checks find problems
-    # Checked before starting: at most 2 drafting calls and 1 review call.
-    drafting_estimate_usd: float = 0.25
+    # Checked before starting: at most 2 drafting calls and 1 review call. The first live draft cost $0.29
+    # with a revision ($0.13 + $0.08 + $0.09 for the review).
+    drafting_estimate_usd: float = 0.35
     max_drafts_per_job: int = 10
 
     # How resumes become PDFs: "docker" (the locked-down sandbox, see app/render.py) or "fake" (no PDF,

@@ -156,7 +156,7 @@ function Drafts({ kit }: { kit: ApplyKit }) {
       <p className="text-slate-600">
         Claude drafts from your resume and <Link to="/profile" className="underline">facts</Link> only, then a second AI reviews it.
         Where only you know the answer (like why this company), it leaves a <mark className="rounded bg-amber-100 px-1">[highlighted gap]</mark> for
-        you to fill. About $0.25 of AI credit each.
+        you to fill. About $0.30 of AI credit each.
       </p>
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" disabled={ask.isPending} onClick={() => ask.mutate({ kind: "cover_letter" })}>Draft a cover letter</Button>
@@ -209,6 +209,14 @@ function DraftCard({ d, onDelete }: { d: Draft; onDelete: () => void }) {
           <div className="text-amber-900">
             <b>Fill in before sending:</b>
             <ul className="list-disc pl-5">{r.placeholders.map((p, i) => <li key={i}>{p.placeholder}{p.what_to_write && `: ${p.what_to_write}`}</li>)}</ul>
+          </div>
+        )}
+        {r.review.action !== "revised" && r.review.findings.some((f) => f.severity !== "LOW") && (
+          <div className="text-red-800">
+            <b>The reviewer flagged (not fixed automatically):</b>
+            <ul className="list-disc pl-5">
+              {r.review.findings.filter((f) => f.severity !== "LOW").map((f, i) => <li key={i}>{f.issue}</li>)}
+            </ul>
           </div>
         )}
         {r.unresolved.length > 0 && (

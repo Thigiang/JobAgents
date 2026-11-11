@@ -197,3 +197,21 @@ def test_live_draft_is_billed_per_call(make_client, db, job, settings, monkeypat
     assert d["status"] == "done" and not d["test_only"] and d["cost_usd"] == pytest.approx(2 * 0.064)
     steps = dict(db.execute(select(ApiCall.step, func.count()).group_by(ApiCall.step)).all())
     assert steps.get("draft") == 1 and steps.get("review") == 1
+
+
+def test_a_few_words_over_is_not_worth_a_paid_revision():
+    text = "I built a readmission model. " * 50 + "Thanks."          # 251 words, limit 250
+    stub = Stub([draft(text), review()])
+    _, rep = run_draft(RESUME, "", "", JOB, "", "cover_letter", "", 250, stub)
+    assert word_count(text) == 251 and [s[0] for s in stub.steps] == ["draft", "review"] and rep["unresolved"] == []
+
+
+def test_reviewer_sees_the_preferences():
+    """Found in the first live draft: without them, motivation from the preferences looked invented."""
+    seen = []
+
+    def call(step, system, messages, schema):
+        seen.append((step, system[0]["text"]))
+        return SimpleNamespace(parsed_output=draft("I built a readmission model.") if step == "draft" else review(), content=[])
+    run_draft(RESUME, "", "Top priority: health care roles", JOB, "", "cover_letter", "", 250, call)
+    assert all("Top priority: health care roles" in text for _, text in seen)

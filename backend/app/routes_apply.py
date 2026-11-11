@@ -80,7 +80,7 @@ def apply_kit(match_id: int, user: User = Depends(current_user), db: Session = D
 
 
 @router.post("/api/matches/{match_id}/drafts", response_model=DraftOut, status_code=201,
-             summary="Ask for a cover letter or an answer to a form question (uses AI credit, about $0.25)")
+             summary="Ask for a cover letter or an answer to a form question (uses AI credit, about $0.30)")
 def request_draft(match_id: int, body: DraftRequest, user: User = Depends(current_user), db: Session = Depends(get_db)):
     s = get_settings()
     match = _own_match(db, user, match_id)

@@ -103,6 +103,6 @@ to attach, the user's details and standard answers with copy buttons, optional A
 The site never sends anything to an employer; the user submits the form.
 
 Drafts (a cover letter, or an answer to a pasted form question) use the same `SCORER_MODE` switch and limits:
-about $0.25 each, at most 2 drafting calls and 1 review call, started only with `DRAFTING_ESTIMATE_USD` of
+about $0.30 each (first live run: $0.29), at most 2 drafting calls and 1 review call, started only with `DRAFTING_ESTIMATE_USD` of
 credit left. Claude writes from the resume and facts only and leaves `[placeholders]` for personal reasons.
 
