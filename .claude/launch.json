@@ -4,10 +4,33 @@
     {
       "name": "backend",
       "runtimeExecutable": "/Users/gabati/Documents/JobAgents-website/backend/.venv/bin/uvicorn",
-      "runtimeArgs": ["app.main:app", "--app-dir", "/Users/gabati/Documents/JobAgents-website/backend",
-                      "--reload", "--reload-dir", "/Users/gabati/Documents/JobAgents-website/backend/app",
-                      "--host", "127.0.0.1", "--port", "8000"],
-      "port": 8000
+      "runtimeArgs": [
+        "app.main:app",
+        "--app-dir",
+        "/Users/gabati/Documents/JobAgents-website/backend",
+        "--reload",
+        "--reload-dir",
+        "/Users/gabati/Documents/JobAgents-website/backend/app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8000"
+      ],
+      "port": 8000,
+      "autoPort": false
+    },
+    {
+      "name": "frontend",
+      "runtimeExecutable": "/Users/gabati/Documents/JobAgents-website/frontend/node_modules/.bin/vite",
+      "runtimeArgs": [
+        "/Users/gabati/Documents/JobAgents-website/frontend",
+        "--configLoader",
+        "runner",
+        "--clearScreen",
+        "false"
+      ],
+      "port": 5173,
+      "autoPort": false
     }
   ]
 }

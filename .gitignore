@@ -24,3 +24,4 @@ __pycache__/
 # Website
 node_modules/
 frontend/dist/
+frontend/*.tsbuildinfo
