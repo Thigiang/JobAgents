@@ -62,6 +62,7 @@ export type MatchDetail = Match & { verdict: Verdict | null; analysis: Verdict |
 
 export type ScoringStatus = {
   plan: "free" | "paid";
+  payments_enabled: boolean;
   mode: "off" | "fake" | "live";
   spent_usd: number;
   limit_usd: number;

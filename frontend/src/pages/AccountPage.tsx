@@ -65,6 +65,7 @@ function ChangePassword() {
 }
 
 function DeleteAccount() {
+  const { data: user } = useMe();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
@@ -87,8 +88,8 @@ function DeleteAccount() {
     <Card className="border-red-200 p-6">
       <h2 className="font-semibold text-red-800">Delete account</h2>
       <p className="mb-4 text-sm text-slate-600">
-        Permanently deletes your account, saved jobs and resumes. A Pro subscription is cancelled first, so you
-        aren't charged again. This can't be undone.
+        Permanently deletes your account, saved jobs and resumes. This can't be undone.
+        {user?.plan === "paid" && " Your Pro subscription is cancelled first, so you aren't charged again."}
       </p>
       <form onSubmit={submit} className="space-y-4">
         <TextField label="Password" type="password" autoComplete="current-password" required

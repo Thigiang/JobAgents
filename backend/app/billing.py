@@ -33,7 +33,7 @@ class BillingOff(Exception):
 
 def enabled() -> bool:
     s = get_settings()
-    return bool(s.stripe_secret_key and s.stripe_price_id and s.stripe_webhook_secret)
+    return bool(s.payments_on and s.stripe_secret_key and s.stripe_price_id and s.stripe_webhook_secret)
 
 
 def client() -> stripe.StripeClient:

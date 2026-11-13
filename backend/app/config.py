@@ -42,9 +42,10 @@ class Settings(BaseSettings):
     scorer_mode: Literal["off", "fake", "live"] = "off"
     scoring_model: str = "claude-opus-5-5"   # same as the CLI; a cheaper model only if it scores as well
     scoring_effort: str = "low"
-    # AI credit in US dollars per calendar month (resets on the 1st). Decided in Stage 8: free accounts get
-    # $1 a month; Pro ($19/month) includes $15 a month.
-    monthly_budget_free_usd: float = 1.00
+    # AI credit in US dollars per calendar month (resets on the 1st). Beta (decided 2026-11-12): everything is
+    # free and every user gets $3 a month. The Stripe plans from Stage 8 (free $1, Pro $19 with $15) come back
+    # when payments_on is turned on: then set the free credit back to 1.00.
+    monthly_budget_free_usd: float = 3.00
     monthly_budget_paid_usd: float = 15.00
     # Protects the site owner: all scoring stops for the day once the whole site has spent this much.
     site_daily_budget_usd: float = 10.00
@@ -84,8 +85,10 @@ class Settings(BaseSettings):
     render_timeout_seconds: int = 90
     fake_render_chars_per_page: int = 6000
 
-    # ---- payments (Stage 8), with Stripe. Empty keys = payments switched off (the plan page says so).
+    # ---- payments (Stage 8), with Stripe. Off for the beta: everything is free, no plan choice is shown,
+    # and nothing about Stripe is reachable. Turning it on also needs the three Stripe values below.
     # Use test-mode keys (sk_test_..., whsec_...) until launch. They belong in .env, never in the code.
+    payments_on: bool = False
     stripe_secret_key: str = ""
     stripe_webhook_secret: str = ""      # checks that webhook calls really come from Stripe
     stripe_price_id: str = ""            # the Pro price (price_...), $19/month, made in the Stripe dashboard

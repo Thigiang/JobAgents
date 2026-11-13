@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from . import billing
 from .auth import current_user
 from .config import get_settings
 from .db import get_db
@@ -39,7 +40,7 @@ def scoring_status(user: User = Depends(current_user), db: Session = Depends(get
     matching = bool(s.scorer_mode != "off" and resume and profile and needs_matching(db, profile))
     today = now().date()
     resets = date(today.year + (today.month == 12), today.month % 12 + 1, 1)
-    return ScoringStatus(mode=s.scorer_mode, plan=user.plan, spent_usd=round(budget.spent, 2), limit_usd=budget.limit, resets_on=resets,
+    return ScoringStatus(mode=s.scorer_mode, plan=user.plan, payments_enabled=billing.enabled(), spent_usd=round(budget.spent, 2), limit_usd=budget.limit, resets_on=resets,
                          waiting=waiting, scored=scored, stale=stale, has_resume=resume is not None,
                          has_profile=profile is not None and bool(profile.title_include), matching=matching,
                          paused=paused)

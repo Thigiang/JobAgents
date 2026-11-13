@@ -72,7 +72,7 @@ export function ScoringBanner() {
   let message;
   if (s.paused === "off") message = "AI scoring is turned off on this site for now. Your matches are saved and will be scored once it's on.";
   else if (s.paused === "no_resume") message = <><Link to="/profile" className="font-medium underline">Upload a resume</Link> to get AI scores for your matches.</>;
-  else if (s.paused === "limit") message = s.plan === "paid"
+  else if (s.paused === "limit") message = s.plan === "paid" || !s.payments_enabled
     ? `You've used this month's AI credit. Scoring continues on ${resets}.`
     : <>You've used this month's free AI credit. Scoring continues on {resets}, or <Link to="/account" className="font-medium underline">upgrade to Pro</Link> for more.</>;
   else if (s.paused === "site_limit") message = "The site has reached today's AI limit. Scoring continues tomorrow.";

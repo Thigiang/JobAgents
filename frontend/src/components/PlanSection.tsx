@@ -37,6 +37,22 @@ export default function PlanSection() {
   const b = billing.data;
   if (!b) return billing.isError ? <ErrorNote>{(billing.error as Error).message}</ErrorNote> : null;
   const pro = b.plan === "paid";
+  // The beta: everything is free, so there's no plan to choose. Just say what each person gets.
+  if (!b.payments_enabled && !pro) {
+    return (
+      <Card className="space-y-2 p-6">
+        <h2 className="font-semibold">Your plan: Free beta</h2>
+        <p className="text-sm text-slate-700">
+          Everything is free while the site is in beta. You get {money(b.free_credit_usd)} of AI credit every month, which
+          resets on the 1st.
+        </p>
+        <p className="text-xs text-slate-500">
+          AI credit pays for scoring (about $0.04 a job), full analyses (about $0.20), tailored resumes (about $0.45) and
+          written answers (about $0.30). Job search, filters, saved jobs and apply kits don't use credit.
+        </p>
+      </Card>
+    );
+  }
   return (
     <Card className="space-y-4 p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-2">

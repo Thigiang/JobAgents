@@ -146,6 +146,7 @@ class MatchDetail(MatchOut):
 class ScoringStatus(BaseModel):
     mode: Literal["off", "fake", "live"]
     plan: Literal["free", "paid"] = "free"
+    payments_enabled: bool = False   # false in the beta: no upgrade offered
     spent_usd: float              # this month
     limit_usd: float
     resets_on: date
