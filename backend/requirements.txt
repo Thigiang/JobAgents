@@ -12,8 +12,10 @@ python-multipart>=0.0.18 # receives file uploads (resumes)
 python-docx>=1.1,<2     # reads and edits Word resumes
 pypdf>=5,<7             # counts the pages of PDFs made in the sandbox
 stripe>=16.1,<17        # Pro subscriptions: Checkout, customer portal, webhook signatures
+boto3>=1.35,<2          # Amazon S3, where files are kept on AWS
+anthropic>=1.11,<2      # Claude API (scoring, tailoring, drafts)
 
 # Tests
 pytest>=8,<9
 httpx>=0.28,<1         # FastAPI's test client uses it
-anthropic>=1.11,<2      # Claude API (scoring, Stage 5)
+moto[s3]>=5,<6          # a stand-in for Amazon S3 in tests

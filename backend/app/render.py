@@ -67,7 +67,7 @@ def _docker(filename: str, data: bytes, args: list[str]) -> Rendered:
     s = get_settings()
     docker = shutil.which("docker") or "/usr/local/bin/docker"
     name = f"jobagents-render-{uuid.uuid4().hex[:12]}"
-    with tempfile.TemporaryDirectory(prefix="render-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="render-", dir=s.render_tmp_dir or None) as tmp:
         work = Path(tmp) / "work"
         work.mkdir()
         work.chmod(0o777)            # the container's user (uid 1000) must be able to write the PDF here

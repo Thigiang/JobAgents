@@ -1,0 +1,80 @@
+# The real website, on one server (AWS EC2). The database (RDS) and file storage (S3) are AWS services, so
+# they aren't here. Settings come from .env on the server (see deploy/README.md).
+#
+#   docker compose -f docker-compose.prod.yml up -d --build              start or update everything
+#   docker compose -f docker-compose.prod.yml run --rm migrate           update the database tables
+#   docker compose -f docker-compose.prod.yml logs -f worker             watch the worker
+name: jobagents
+
+x-app: &app
+  build:
+    context: .
+    dockerfile: deploy/app.Dockerfile
+  image: jobagents-app
+  env_file: .env
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }   # logs can't fill the disk
+
+services:
+  # HTTPS, the website's files, and the door to the API. The only service with open ports.
+  web:
+    build:
+      context: .
+      dockerfile: deploy/web.Dockerfile
+    image: jobagents-web
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL}
+    volumes:
+      - caddy_data:/data        # the HTTPS certificate, kept across restarts
+      - caddy_config:/config
+    depends_on: [api]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  # The API. --proxy-headers: trust Caddy to say the visitor's real address (used by the login limiter).
+  api:
+    <<: *app
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000",
+              "--proxy-headers", "--forwarded-allow-ips", "*"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Matching, scoring, tailoring and drafts. It starts each PDF sandbox through the server's Docker, so it
+  # gets the Docker socket and a work folder the server sees at the same path.
+  worker:
+    <<: *app
+    command: ["python", "-m", "app.worker"]
+    group_add: ["${DOCKER_GID}"]
+    environment:
+      RENDER_TMP_DIR: ${RENDER_TMP_DIR}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${RENDER_TMP_DIR}:${RENDER_TMP_DIR}
+
+  # One shared job fetch for everyone, every 24 hours (free: no AI).
+  fetcher:
+    <<: *app
+    command: ["python", "-m", "app.cli", "fetch-loop", "--every-hours", "24"]
+
+  # Run by hand after each update: builds or updates the database tables.
+  migrate:
+    <<: *app
+    restart: "no"
+    profiles: [tools]
+    command: ["alembic", "upgrade", "head"]
+
+volumes:
+  caddy_data:
+  caddy_config:

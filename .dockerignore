@@ -1,0 +1,26 @@
+# Never copied into an image: secrets, personal files, local data, and things rebuilt inside the image.
+.env
+.env.*
+!.env.example
+*.key
+personal.toml
+jobs.db
+jobs.db-*
+tailored/
+storage/
+*.pdf
+ThiGiang_Resume_Master.tex
+master_resume.md
+verified_supplemental_facts.md
+browser-profile*/
+
+.git/
+.claude/
+docs/
+**/__pycache__/
+**/*.pyc
+**/.venv/
+**/node_modules/
+frontend/dist/
+**/*.tsbuildinfo
+**/.DS_Store

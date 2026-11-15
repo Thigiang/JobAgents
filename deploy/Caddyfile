@@ -1,0 +1,38 @@
+# Caddy: the only part of the website reachable from the internet (ports 80 and 443).
+# {$DOMAIN} comes from .env, e.g. jobagents.example.com. Caddy gets its HTTPS certificate automatically.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# Uploads are small (resumes are limited to 2 MB by the API too).
+	request_body {
+		max_size 5MB
+	}
+
+	# The API. It is not published on any port: only Caddy can reach it, on Docker's private network.
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+
+	# The website: plain files; any other path is a page of the React app.
+	handle {
+		root * /srv/www
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		# Browsers must always use HTTPS for this site from now on.
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		# Only this site's own scripts, styles and API; nothing loaded from anywhere else, no framing.
+		Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy same-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+}

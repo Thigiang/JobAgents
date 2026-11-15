@@ -25,7 +25,7 @@ from .routes_billing import router as billing_router
 
 app = FastAPI(
     title="JobAgents API",
-    version="0.8.0",
+    version="0.9.0",
     description="Backend for the JobAgents website. Stage 1: the shared job database. "
                 "Stage 2: accounts, and each user's saved jobs. "
                 "Stage 4: each user's profile (search settings) and resumes. "

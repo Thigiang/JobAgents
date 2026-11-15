@@ -11,6 +11,9 @@ from . import PROJECT_ROOT
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=PROJECT_ROOT / ".env", extra="ignore")
 
+    # "production" on the real website: the app then refuses to start with unsafe settings (see problems()).
+    environment: Literal["development", "production"] = "development"
+
     database_url: str
     # Jobs posted longer ago than this are hidden from job lists (still stored, for measuring how long
     # postings stay open). 21 for now; to be chosen from that data later.
@@ -33,6 +36,10 @@ class Settings(BaseSettings):
     # shows directly: files are only reachable through the logged-in API. At launch this moves to
     # cloud file storage (Stage 9).
     storage_dir: Path = PROJECT_ROOT / "storage"
+    # On AWS (Stage 9): "s3" keeps files in a private S3 bucket instead (see app/storage.py).
+    storage_backend: Literal["local", "s3"] = "local"
+    s3_bucket: str = ""
+    aws_region: str = "us-west-2"
     max_resume_bytes: int = 2 * 1024 * 1024   # 2 MB; real resumes are far smaller
     max_resumes_per_user: int = 5
 
@@ -83,6 +90,9 @@ class Settings(BaseSettings):
     renderer: Literal["docker", "fake"] = "docker"
     render_image: str = "jobagents-render:1"
     render_timeout_seconds: int = 90
+    # Where each PDF's temporary folder is made. On AWS the worker runs in a container and starts the sandbox
+    # through the host's Docker, so this must be a folder the host sees at the same path (deploy/README.md).
+    render_tmp_dir: str = ""
     fake_render_chars_per_page: int = 6000
 
     # ---- payments (Stage 8), with Stripe. Off for the beta: everything is free, no plan choice is shown,
@@ -96,6 +106,37 @@ class Settings(BaseSettings):
     public_url: str = "http://localhost:5173"   # where Stripe sends people back after checkout
 
 
+    def problems(self) -> list[str]:
+        """Settings that would be unsafe on the real website. Checked when the app starts in production."""
+        if self.environment != "production":
+            return []
+        found = []
+        if not self.cookie_secure:
+            found.append("COOKIE_SECURE must be true (login cookies only over HTTPS)")
+        if not self.allowed_origins or any(not o.startswith("https://") for o in self.allowed_origins):
+            found.append('ALLOWED_ORIGINS must list only https:// addresses, e.g. ["https://jobagents.example"]')
+        if not self.public_url.startswith("https://"):
+            found.append("PUBLIC_URL must be the site's https:// address")
+        if self.storage_backend != "s3" or not self.s3_bucket:
+            found.append("STORAGE_BACKEND must be s3, with S3_BUCKET set")
+        if self.renderer != "docker":
+            found.append("RENDERER must be docker (the sandbox)")
+        if "localhost" in self.database_url or "127.0.0.1" in self.database_url:
+            found.append("DATABASE_URL points at this machine; use the RDS database")
+        if "change-me" in self.database_url:
+            found.append("DATABASE_URL still has the example password")
+        return found
+
+
+class UnsafeSettings(RuntimeError):
+    pass
+
+
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    settings = Settings()
+    # Every program (API, worker, fetcher) reads settings first, so a misconfigured server stops at once
+    # with a clear list instead of running unsafely.
+    if found := settings.problems():
+        raise UnsafeSettings("Unsafe production settings in .env:\n  - " + "\n  - ".join(found))
+    return settings
