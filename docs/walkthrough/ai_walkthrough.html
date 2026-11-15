@@ -58,6 +58,7 @@
     <li>Stage 6: Tailored resumes and PDFs <span class="muted">(completed November 11, 2026)</span></li>
     <li>Stage 7: The apply kit <span class="muted">(completed November 11, 2026)</span></li>
     <li>Stage 8: Free and Pro plans (Stripe) <span class="muted">(completed November 11, 2026)</span></li>
+    <li>Stage 9, part 1: Ready for AWS <span class="muted">(completed November 14, 2026)</span></li>
   </ol>
   <h3>How each stage works</h3>
   <ol>
@@ -1249,6 +1250,97 @@ inside:    pdflatex -no-shell-escape                  can't run commands
   <h3>Next: Stage 9, launch</h3>
   <p>Putting the site on the internet: hosting for the website, API, worker, database and file storage; HTTPS and secure cookies;
   a daily job fetch; email (verification and forgotten passwords); monitoring and backups; a privacy policy and terms.</p>
+</section>
+
+<!-- ============================================================ STAGE 9 PART 1 -->
+<section class="stage" id="stage-9a">
+  <h2>Stage 9, part 1: Ready for AWS</h2>
+
+  <div class="box">
+    <p><b>Goal:</b> get everything ready to put the site on the internet for a friends-only beta, before you create the AWS account.</p>
+    <p><b>Result:</b> production containers, files in Amazon S3, a daily job fetch, a safety check that stops an unsafely configured
+    server, a password-reset command, and a step-by-step guide (<code>deploy/README.md</code>). The whole production setup was run on the
+    laptop, including a tailoring with a real sandbox PDF. 161 tests (13 new). Commit <code>1531964</code>.</p>
+  </div>
+
+  <h3>1. Decisions made since Stage 8 (yours)</h3>
+  <table>
+    <tr><th style="width:30%">Decision</th><th>What it means</th></tr>
+    <tr><td><b>Beta: everything free</b></td><td>Payments are switched off (<code>PAYMENTS_ON=false</code>); each user gets $3 of AI credit a month.
+      With the site's $10 daily cap, 10 friends can't cost more than $30 a month in AI. The Stripe code waits, ready to turn on.</td></tr>
+    <tr><td><b>Keep Stripe</b> for later</td><td>Chosen over Paddle and Lemon Squeezy, which also handle sales tax but charge more.</td></tr>
+    <tr><td><b>AWS</b></td><td>The most used cloud, and good experience for data and ML jobs. New accounts get free credits.</td></tr>
+    <tr><td><b>EC2 + RDS + S3</b></td><td>One server for the programs, a managed database with daily backups, and file storage: the standard AWS setup.</td></tr>
+  </table>
+
+  <h3>2. What runs where</h3>
+<pre>browsers ──HTTPS──▶ EC2: Caddy ──▶ API ──┐
+                         worker ─────────┼──▶ RDS PostgreSQL (private)
+                         fetcher ────────┘    S3 bucket (private, encrypted)
+                         worker ──▶ PDF sandbox (no network)</pre>
+  <table>
+    <tr><th style="width:22%">Container</th><th>Job</th></tr>
+    <tr><td><b>web</b> (Caddy)</td><td>The only part reachable from the internet. Gets and renews the HTTPS certificate by itself, serves the
+      React site, passes <code>/api/…</code> to the API, and adds security headers, including a strict <b>Content Security Policy</b>:
+      the browser may only run this site's own scripts.</td></tr>
+    <tr><td><b>api</b></td><td>The FastAPI backend, reachable only through Caddy.</td></tr>
+    <tr><td><b>worker</b></td><td>Matching, scoring, tailoring and drafts. It starts each PDF sandbox through the server's Docker.</td></tr>
+    <tr><td><b>fetcher</b></td><td>One shared job fetch every 24 hours (free).</td></tr>
+    <tr><td><b>migrate</b></td><td>Run by hand after an update, to update the database tables.</td></tr>
+  </table>
+
+  <h3>3. Files in S3, without storing keys</h3>
+  <p>On the laptop, resumes sit in the <code>storage/</code> folder. On AWS, they go to a private S3 bucket, encrypted at rest. Because the
+  storage module was built with the same four operations (save, read, delete, delete a user's files), nothing else changed. The server
+  gets permission through an <b>IAM role</b>: AWS hands it short-lived credentials automatically, so no AWS key sits in any file where it
+  could leak. The role allows only those four operations, on that one bucket. Tests use <b>moto</b>, a stand-in for S3 that runs inside the test.</p>
+
+  <h3>4. A server that refuses to run unsafely</h3>
+  <p>With <code>ENVIRONMENT=production</code>, every program checks its settings first and stops with a list of problems if login cookies
+  aren't HTTPS-only, files would be stored on the server, a web address isn't https, or the database is the laptop's or still has the example
+  password. Tried on the real image:</p>
+<pre>UnsafeSettings: Unsafe production settings in .env:
+  - COOKIE_SECURE must be true (login cookies only over HTTPS)
+  - ALLOWED_ORIGINS must list only https:// addresses
+  - PUBLIC_URL must be the site's https:// address
+  - STORAGE_BACKEND must be s3, with S3_BUCKET set</pre>
+
+  <h3>5. Found while running it locally</h3>
+  <div class="box tip"><p>The first test tailoring failed: the API and worker are separate containers, and in the local test each had its
+  own private file folder, so the worker couldn't find the uploaded resume. On AWS both use the same S3 bucket (and the safety check
+  insists on it); the local test now shares a folder. Then a full tailoring worked, with the worker starting the sandbox through the
+  host's Docker and returning a real 1-page PDF.</p></div>
+
+  <h3>6. What you'll do next</h3>
+  <p>Follow <code>deploy/README.md</code>, in order: account safety and a <b>$40 budget alert first</b>, then S3, the server's role, network rules,
+  RDS, the EC2 server, a domain name, and starting the containers. You create the account and type the passwords and keys; I'll guide each
+  step. Rough cost: about $30 a month, likely covered by the new-account credits.</p>
+
+  <h3>7. Words used in this stage</h3>
+  <table>
+    <tr><th style="width:22%">Term</th><th>Meaning</th></tr>
+    <tr><td>EC2 / RDS / S3</td><td>AWS's virtual servers / managed databases / file storage.</td></tr>
+    <tr><td>IAM role</td><td>A set of AWS permissions given to a machine instead of a person, with no stored keys.</td></tr>
+    <tr><td>Security group</td><td>AWS's firewall: which addresses may reach which ports.</td></tr>
+    <tr><td>Reverse proxy</td><td>A server in front of others that receives every request and passes each one on (Caddy here).</td></tr>
+    <tr><td>Docker Compose</td><td>One file that describes several containers and starts them together.</td></tr>
+    <tr><td>Content Security Policy</td><td>A header telling browsers which scripts and resources a page may load.</td></tr>
+    <tr><td>Elastic IP</td><td>A fixed public address for the server, so the domain always points to it.</td></tr>
+  </table>
+
+  <h3>8. Concepts to study (pick what interests you)</h3>
+  <ul>
+    <li><b>The AWS pieces:</b> <a href="https://docs.aws.amazon.com/ec2/latest/userguide/concepts.html">What is EC2?</a>,
+      <a href="https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Welcome.html">What is RDS?</a>,
+      <a href="https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html">What is S3?</a></li>
+    <li><b>Roles instead of keys:</b> <a href="https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2.html">IAM roles for EC2</a></li>
+    <li><b>Compose:</b> <a href="https://docs.docker.com/compose/">Docker Compose overview</a></li>
+    <li><b>Automatic HTTPS:</b> <a href="https://caddyserver.com/docs/automatic-https">Caddy: automatic HTTPS</a></li>
+    <li><b>Security headers:</b> <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP">MDN: Content Security Policy</a></li>
+  </ul>
+
+  <h3>Next: Stage 9, part 2: going live</h3>
+  <p>Setting up AWS together, step by step, then inviting your first friends.</p>
 </section>
 
 </body>
