@@ -126,7 +126,7 @@ function SearchSettings({ saved }: { saved: Profile }) {
 
         <label className="block">
           <span className="mb-1 block text-sm font-medium text-slate-700">Facts not on your resume (optional)</span>
-          <textarea rows={4} maxLength={20000} value={form.facts} onChange={(e) => set("facts", e.target.value)}
+          <textarea rows={4} maxLength={30000} value={form.facts} onChange={(e) => set("facts", e.target.value)}
                     placeholder="e.g. Used Tableau daily in my last role. Comfortable presenting to clinicians." className={TEXTAREA} />
           <span className="mt-1 block text-xs text-slate-500">
             True things you'd be glad to put on a resume. Tailoring may use them; it never invents experience.

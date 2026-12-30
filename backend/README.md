@@ -109,7 +109,7 @@ credit left. Claude writes from the resume and facts only and leaves `[placehold
 
 ## Payments (Stripe)
 
-Beta (now): payments are off (`PAYMENTS_ON=false`), everything is free and each user gets $3 of AI credit a month.
+Beta (now): payments are off (`PAYMENTS_ON=false`), everything is free and each user gets $20 of AI credit a month.
 Later, with payments on: free accounts get $1 of AI credit a month; Pro is $19/month with $15 of credit. Stripe runs the payment pages
 (Checkout), the subscription and the billing page (customer portal); this server only gets signed webhooks.
 With no Stripe keys in `../.env`, payments are off and the plan page says upgrading isn't available.

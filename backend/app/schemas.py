@@ -176,7 +176,7 @@ class ProfileIn(BaseModel):
     max_years_required: int | None = Field(None, ge=0, le=30, description="Skip jobs asking for more years than this")
     exclude_phd_required: bool = Field(False, description="Skip jobs that require a PhD")
     preferences: str = Field("", max_length=4000, description="Free text for the scorer: target roles, seniority, location needs")
-    facts: str = Field("", max_length=20000, description="Confirmed facts that aren't on the resume")
+    facts: str = Field("", max_length=30000, description="Confirmed facts that aren't on the resume")
 
     @field_validator("title_include", "title_exclude", "locations", "location_exclude")
     @classmethod

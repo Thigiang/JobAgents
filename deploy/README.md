@@ -11,27 +11,40 @@ friends' browsers ──HTTPS──▶ EC2: Caddy ─▶ API ─┐
 ```
 
 Rough cost: EC2 t4g.small about $12/month + 30 GB disk about $3, RDS db.t4g.micro about $13 + storage $2,
-S3 and data transfer under $1, a domain about $12/year, Elastic IP free while attached. **About $30/month**,
+S3 and data transfer under $1, the public IP address (Elastic IP) about $3.65, a domain about $12/year. **About $33/month**,
 which the new-account credits should cover for months. AI calls are billed separately by Anthropic.
 
 Take the steps in order. Anything in `ALL_CAPS` is a value you choose or copy. Region throughout:
-**us-west-2 (Oregon)**, the cheapest US West region.
+**us-east-2 (Ohio)**. Accounts made with AWS's new project-based sign-up (Sept 2026 onward) get a fixed
+region from the contact address, and for the US that is Ohio. From the Bay Area it adds only about 60 ms
+per page load. On a classic account you can pick any region; then use that one everywhere below instead.
 
 ---
 
 ## 1. Account safety and spending alerts (do these first)
 
-1. Create the AWS account (it asks for a card even with credits). Then, for the **root user**: turn on
-   **MFA** (an authenticator app). Use root only for billing from now on.
-2. **IAM Identity Center** (or IAM): create an admin user for yourself with MFA, and sign in as that user for
-   everything below.
-3. **Billing > Budgets**: create a monthly cost budget of **$40** with email alerts at 25%, 50%, 80% and
-   100%, actual and forecast. Check **Billing > Credits** to see your credits and when they expire.
+This guide's account uses AWS's **new project-based sign-up** (the console shows a project name and the
+menu items Projects, Team, Billing, Profile; settings are at settings.aws.com). Facts that matter here:
+there is **no root user** (your Builder ID or Google/GitHub/Apple sign-in owns the account, and you are
+already the project's admin), extra IAM users can't sign in to the console, and the region is fixed.
+
+1. **MFA** on the identity you sign in with: for an AWS Builder ID, settings.aws.com > Manage security and
+   sign-in > Security > Register device > Authenticator app; for Google, GitHub or Apple, turn on 2-step
+   verification there. If you can, register a second device: losing every MFA device locks you out.
+2. **Credits and plan**: AWS Settings > Billing shows the credits left and the days left on the Free plan.
+   On the Free plan nothing is charged; when credits or the 6 months run out you must **Upgrade** to the
+   Paid plan (whole account, can't be undone) or the project stops. Do it a few weeks before.
+3. **Spend limit** (Paid plan only): right after upgrading, AWS Settings > Billing > Cost by project >
+   Spend limit > Set limit, **$40**. AWS emails at 50%, 75% and 90%. At the limit it pauses the project
+   (data kept; deleted if left paused 90 days), so raise the limit rather than let it hit.
 4. In the **Anthropic console**, set a monthly spending limit for the API key the site will use.
+
+Classic account instead (root user with an email)? Turn on MFA for root, create an admin user in IAM
+Identity Center and use it for everything, and make a $40 monthly budget in Billing > Budgets.
 
 ## 2. S3: where resumes and PDFs are kept
 
-1. **S3 > Create bucket**: name `BUCKET` (e.g. `jobagents-files-<random>`), region us-west-2.
+1. **S3 > Create bucket**: name `BUCKET` (e.g. `jobagents-files-<random>`), region us-east-2.
    - **Block all public access**: on (the default; leave it on).
    - **Default encryption**: SSE-S3.
    - **Versioning**: off (when someone deletes their account, their files must really go).
@@ -71,12 +84,12 @@ Take the steps in order. Anything in `ALL_CAPS` is a value you choose or copy. R
 - Additional configuration: initial database name **`jobagents`**, automated backups **7 days**,
   encryption on, **deletion protection on**.
 
-When it's ready, copy its **endpoint** (`DB_ENDPOINT`, like `jobagents-db.xxxx.us-west-2.rds.amazonaws.com`).
+When it's ready, copy its **endpoint** (`DB_ENDPOINT`, like `jobagents-db.xxxx.us-east-2.rds.amazonaws.com`).
 
 ## 6. EC2: the server
 
 **EC2 > Launch instance**:
-- Name `jobagents`, image **Ubuntu Server 24.04 LTS (64-bit Arm)**, type **t4g.small** (2 GB memory: the
+- Name `jobagents`, image **Ubuntu Server 26.04 LTS (or 24.04 LTS), 64-bit Arm**, type **t4g.small** (2 GB memory: the
   PDF sandbox needs it).
 - Key pair: create one (`.pem` file); keep it private. It's how you log in with SSH.
 - Network: security group **`jobagents-web`**. Storage **30 GB gp3**.
@@ -124,14 +137,14 @@ ALLOWED_ORIGINS=["https://DOMAIN"]
 COOKIE_SECURE=true
 STORAGE_BACKEND=s3
 S3_BUCKET=BUCKET
-AWS_REGION=us-west-2
+AWS_REGION=us-east-2
 RENDERER=docker
 RENDER_TMP_DIR=/srv/jobagents/render-tmp
 DOCKER_GID=DOCKER_GID
 SCORER_MODE=live
 ANTHROPIC_API_KEY=YOUR_ANTHROPIC_KEY
-MONTHLY_BUDGET_FREE_USD=3.00
-SITE_DAILY_BUDGET_USD=10.00
+MONTHLY_BUDGET_FREE_USD=20.00
+SITE_DAILY_BUDGET_USD=20.00
 PAYMENTS_ON=false
 ```
 

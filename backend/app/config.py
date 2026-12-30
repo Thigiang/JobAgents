@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     # On AWS (Stage 9): "s3" keeps files in a private S3 bucket instead (see app/storage.py).
     storage_backend: Literal["local", "s3"] = "local"
     s3_bucket: str = ""
-    aws_region: str = "us-west-2"
+    aws_region: str = "us-east-2"
     max_resume_bytes: int = 2 * 1024 * 1024   # 2 MB; real resumes are far smaller
     max_resumes_per_user: int = 5
 
@@ -50,12 +50,12 @@ class Settings(BaseSettings):
     scoring_model: str = "claude-opus-5-5"   # same as the CLI; a cheaper model only if it scores as well
     scoring_effort: str = "low"
     # AI credit in US dollars per calendar month (resets on the 1st). Beta (decided 2026-11-12): everything is
-    # free and every user gets $3 a month. The Stripe plans from Stage 8 (free $1, Pro $19 with $15) come back
+    # free and every user gets $20 a month. The Stripe plans from Stage 8 (free $1, Pro $19 with $15) come back
     # when payments_on is turned on: then set the free credit back to 1.00.
-    monthly_budget_free_usd: float = 3.00
+    monthly_budget_free_usd: float = 20.00
     monthly_budget_paid_usd: float = 15.00
     # Protects the site owner: all scoring stops for the day once the whole site has spent this much.
-    site_daily_budget_usd: float = 10.00
+    site_daily_budget_usd: float = 20.00
     # Assumed cost of the next call when checking limits (a screen is ~$0.04, plus ~$0.06 the first time
     # in a batch), and of any call whose price is unknown.
     call_estimate_usd: float = 0.10

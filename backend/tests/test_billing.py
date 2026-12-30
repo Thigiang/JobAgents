@@ -79,7 +79,7 @@ def user(db, email="a@example.com") -> User:
 def test_plan_without_payments_set_up(make_client, db):
     c = member(make_client)
     p = c.get("/api/billing").json()
-    assert p["plan"] == "free" and not p["payments_enabled"] and p["free_credit_usd"] == 3.0 and p["pro_credit_usd"] == 15.0
+    assert p["plan"] == "free" and not p["payments_enabled"] and p["free_credit_usd"] == 20.0 and p["pro_credit_usd"] == 15.0
     assert c.post("/api/billing/checkout").status_code == 503
     assert make_client().get("/api/billing").status_code == 401
 
@@ -130,7 +130,7 @@ def test_subscribing_and_cancelling(make_client, db, pay, fake_stripe):
     send(c, sub_event("evt_2", uid, "active", created=now + 10, cancel=True))       # cancelled: Pro until period end
     assert user(db).plan == "paid" and user(db).cancel_at_period_end
     send(c, sub_event("evt_3", uid, "canceled", "deleted", now + 20))               # the period ended
-    assert user(db).plan == "free" and user_budget(db, user(db)).limit == 3.0
+    assert user(db).plan == "free" and user_budget(db, user(db)).limit == 20.0
 
 
 def test_events_apply_once_and_in_order(make_client, db, pay):
@@ -187,4 +187,4 @@ def test_beta_keeps_payments_off_even_with_keys(make_client, db, settings):
     assert c.post("/api/billing/checkout").status_code == 503
     assert send(c, sub_event("evt_1", user(db).id)).status_code == 503 and user(db).plan == "free"
     s = c.get("/api/scoring/status").json()
-    assert s["limit_usd"] == 3.0 and s["payments_enabled"] is False
+    assert s["limit_usd"] == 20.0 and s["payments_enabled"] is False
