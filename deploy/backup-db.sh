@@ -25,9 +25,10 @@ export DB_URL KEY
 TMP="$(mktemp)"
 trap 'rm -f "$TMP"' EXIT             # the local copy is always removed, even if something fails
 
-# 1. Copy the database into one compressed file. The password reaches the container as an environment
+# 1. Copy the database into one compressed file. pg_dump 18 handles PostgreSQL 18 and anything older.
+#    The password reaches the container as an environment
 #    variable, so it never appears on a command line.
-docker run --rm -e DB_URL postgres:17-alpine \
+docker run --rm -e DB_URL postgres:18-alpine \
   sh -c 'pg_dump --dbname="$DB_URL" --format=custom --no-owner --no-privileges' > "$TMP"
 if [ ! -s "$TMP" ]; then
   echo "Backup came out empty; nothing uploaded" >&2

@@ -76,7 +76,7 @@ Identity Center and use it for everything, and make a $40 monthly budget in Bill
 ## 5. RDS: the database
 
 **RDS > Create database**, Standard create:
-- Engine **PostgreSQL 17**, template **Free tier** (or Dev/Test), **Single-AZ**.
+- Engine **PostgreSQL** (17 or 18), template **Free tier** (or Dev/Test), **Single-AZ**.
 - Identifier `jobagents-db`, master username `jobagents`, a long random **DB_PASSWORD** (store it in a
   password manager).
 - Instance **db.t4g.micro**, storage **20 GB gp3**, storage autoscaling off.
@@ -184,7 +184,7 @@ database to the bucket's `backups/` folder. It sends nothing anywhere else.
    `crontab -l` shows the schedule; `tail ~/backup.log` shows the last runs.
 
 To restore a backup (only if something has gone wrong): download it from S3 to the server, then
-`docker run --rm -i -e DB_URL postgres:17-alpine sh -c 'pg_restore --clean --if-exists --no-owner --dbname="$DB_URL"' < db-DATE.dump`,
+`docker run --rm -i -e DB_URL postgres:18-alpine sh -c 'pg_restore --clean --if-exists --no-owner --dbname="$DB_URL"' < db-DATE.dump`,
 with `DB_URL` set to the `postgresql://...` form of `DATABASE_URL`. Ask for help before doing this: it
 replaces the current data.
 
