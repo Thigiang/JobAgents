@@ -81,7 +81,7 @@ Identity Center and use it for everything, and make a $40 monthly budget in Bill
   password manager).
 - Instance **db.t4g.micro**, storage **20 GB gp3**, storage autoscaling off.
 - Connectivity: default VPC, **Public access: No**, security group **`jobagents-db`** only.
-- Additional configuration: initial database name **`jobagents`**, automated backups **7 days**,
+- Additional configuration: initial database name **`jobagents`**, automated backups **7 days** (the Free plan allows only 1; step 11 adds a nightly copy),
   encryption on, **deletion protection on**.
 
 When it's ready, copy its **endpoint** (`DB_ENDPOINT`, like `jobagents-db.xxxx.us-east-2.rds.amazonaws.com`).
@@ -164,6 +164,29 @@ docker compose -f docker-compose.prod.yml ps
 
 Open `https://DOMAIN`: sign up, upload a resume, set your search settings. The fetcher starts the first
 job fetch right away (about 15 minutes), then repeats every 24 hours.
+
+## 11. Nightly backup
+
+RDS keeps only 1 day of its own backups on the Free plan. `deploy/backup-db.sh` adds a nightly copy of the
+database to the bucket's `backups/` folder. It sends nothing anywhere else.
+
+1. **S3 > your bucket > Management > Create lifecycle rule**: name `delete-old-backups`, scope **Limit to a
+   prefix**: `backups/`, action **Expire current versions of objects** after **7** days. That matches the
+   privacy page: deleted accounts are gone from backups within a week.
+2. On the server, run it once by hand. It should end with `saved s3://.../backups/db-DATE.dump`:
+   ```bash
+   ~/jobagents/deploy/backup-db.sh
+   ```
+3. Schedule it every night at 11:00 UTC (3 am Pacific in winter, 4 am in summer):
+   ```bash
+   (crontab -l 2>/dev/null; echo "0 11 * * * $HOME/jobagents/deploy/backup-db.sh >> $HOME/backup.log 2>&1") | crontab -
+   ```
+   `crontab -l` shows the schedule; `tail ~/backup.log` shows the last runs.
+
+To restore a backup (only if something has gone wrong): download it from S3 to the server, then
+`docker run --rm -i -e DB_URL postgres:17-alpine sh -c 'pg_restore --clean --if-exists --no-owner --dbname="$DB_URL"' < db-DATE.dump`,
+with `DB_URL` set to the `postgresql://...` form of `DATABASE_URL`. Ask for help before doing this: it
+replaces the current data.
 
 ## Everyday tasks
 
