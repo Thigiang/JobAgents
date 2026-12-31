@@ -43,6 +43,9 @@ export default function Layout() {
       <main className="mx-auto max-w-5xl px-4 py-6">
         <Outlet />
       </main>
+      <footer className="mx-auto max-w-5xl px-4 pb-8 text-xs text-slate-500">
+        <NavLink to="/privacy" className="hover:text-slate-800 hover:underline">Privacy</NavLink>
+      </footer>
     </div>
   );
 }

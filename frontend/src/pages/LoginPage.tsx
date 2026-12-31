@@ -1,6 +1,6 @@
 // Log in or create an account. One form, two modes.
 import { useState, type FormEvent } from "react";
-import { Navigate, useLocation, useNavigate } from "react-router";
+import { Link, Navigate, useLocation, useNavigate } from "react-router";
 
 import { api, ApiError } from "../api";
 import { useMe, useResetSession } from "../auth";
@@ -64,6 +64,10 @@ export default function LoginPage() {
                   onClick={() => { setMode(signup ? "login" : "signup"); setError(""); }}>
             {signup ? "Log in" : "Create an account"}
           </button>
+        </p>
+        <p className="mt-2 text-center text-xs text-slate-500">
+          {signup && "By creating an account you agree to how we handle your data. "}
+          <Link to="/privacy" className="text-blue-700 hover:underline">Privacy</Link>
         </p>
       </div>
     </div>
